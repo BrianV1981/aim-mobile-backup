@@ -1,0 +1,27 @@
+# J.O.S.H.U.A. OS Runtime (Untracked per Clean Install)
+joshua_os/
+aim
+aim.ps1
+aim.cmd
+workspace/
+archive/
+
+# Android / Gradle / IDE
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+app/build/
+/captures
+.externalNativeBuild
+.cxx
+*.apk
+*.aab
+*.ap_
+*.dex
+*.keystore
+*.jks
+secrets.properties
+google-services.json
