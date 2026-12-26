@@ -305,4 +305,65 @@ class DeltaSyncCoordinatorAndWatermarkStoreTest {
         assertEquals(expectedCutoffMs / 1000L, capturedMmsSinceSec)
         assertEquals(expectedCutoffMs, capturedCallSinceMs)
     }
+
+    @Test
+    fun idleRunWithOnlyOverlapBoundaryItems_sendsZeroBytesAndReturnsUpToDate() = runTest {
+        val stateDir = tempFolder.newFolder("state_idle")
+        val stagingDir = tempFolder.newFolder("staging_idle")
+        val store = WatermarkStore(stateDir)
+        val coordinator = DeltaSyncCoordinator(store, DeltaBundleBuilder(), AimCalendarSyncEngine())
+
+        // Pre-seed committed watermarks as if a previous sync already succeeded
+        val existingSmsTs = 1_766_596_098_000L
+        val existingMmsSec = 1_766_687_039L
+        val existingCallTs = 1_766_714_580_000L
+        val seedSha = "a".repeat(64)
+        assertTrue(
+            store.commitAcknowledgedDelta(
+                sentBundleId = "delta_dev-phone_seed",
+                expectedSha256Hex = seedSha,
+                receipt = com.example.smsbackuprestore.data.model.DeltaAckReceipt(
+                    status = "accepted",
+                    bundleId = "delta_dev-phone_seed",
+                    deviceId = "dev-phone",
+                    sha256 = seedSha,
+                    bytesReceived = 100L,
+                    duplicate = false,
+                    receivedAt = "2026-12-26T16:00:00Z"
+                ),
+                candidateWatermarks = com.example.smsbackuprestore.data.model.DeltaWatermarksPayload(
+                    smsMaxTsMs = existingSmsTs,
+                    mmsMaxTsSec = existingMmsSec,
+                    callMaxTsMs = existingCallTs
+                ),
+                shippedCounts = com.example.smsbackuprestore.data.model.DeltaCounts(sms = 1, mms = 1, calls = 1),
+                shippedAudioEntries = emptyList(),
+                bundleBytes = 100L,
+                acknowledgedAtIso = "2026-12-26T16:00:00Z"
+            )
+        )
+
+        val config = DeltaSyncConfig(
+            serverUrl = server.url("/").toString(),
+            authToken = "valid-token",
+            deviceId = "dev-phone"
+        )
+
+        // Streams return ONLY boundary items at or before the existing watermarks (from the -5 min overlap window)
+        val outcome = coordinator.runDeltaSync(
+            config = config,
+            stagingDir = stagingDir,
+            extractSms = { flowOf(SmsMessage("+1555", existingSmsTs, 1, "boundary sms", 1, 0L, 0)) },
+            extractMms = { flowOf(MmsMessage("10", "+1555", existingMmsSec * 1000L, 1, 1, 0L, 0)) },
+            extractCalls = { flowOf(CallLogEntry("+1555", existingCallTs, 10L, 1, 1)) },
+            openMmsPartStream = { null },
+            planAudioBatch = { _, manifest ->
+                TalkerAcrDiffPlanner.planNextBatch(emptyList(), manifest) to emptyList()
+            }
+        )
+
+        assertTrue(outcome is DeltaSyncRunOutcome.UpToDate)
+        assertEquals("Zero HTTP requests should be sent when nothing is newer than watermarks", 0, server.requestCount)
+        assertEquals("Staging dir must be completely clean", 0, stagingDir.listFiles()?.size ?: 0)
+    }
 }

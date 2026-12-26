@@ -282,7 +282,18 @@ class DeltaBundleBuilder {
             }
 
             val totalItems = smsCount + mmsCount + callCount + shippedAudioPaths.size
-            if (totalItems == 0) {
+            val hasNewSms = smsMaxTsMs > currentWatermarks.lastSmsTsMs
+            val hasNewMms = mmsMaxTsSec > currentWatermarks.lastMmsTsSec
+            val hasNewCall = callMaxTsMs > currentWatermarks.lastCallTsMs
+            val hasNewAudio = shippedAudioPaths.isNotEmpty()
+            val isInitialSyncWithData =
+                currentWatermarks.lastSmsTsMs == 0L &&
+                currentWatermarks.lastMmsTsSec == 0L &&
+                currentWatermarks.lastCallTsMs == 0L &&
+                totalItems > 0
+
+            val hasAnyNewWork = hasNewSms || hasNewMms || hasNewCall || hasNewAudio || hasMoreMms || isInitialSyncWithData
+            if (totalItems == 0 || !hasAnyNewWork) {
                 zipFile.delete()
                 return DeltaBundleResult.Empty
             }

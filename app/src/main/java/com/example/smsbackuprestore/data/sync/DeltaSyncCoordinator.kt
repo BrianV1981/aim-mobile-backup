@@ -198,7 +198,13 @@ class DeltaSyncCoordinator(
             }
         }
 
-        val finalReceipt = lastReceipt ?: return DeltaSyncRunOutcome.UpToDate
+        val finalReceipt = lastReceipt ?: run {
+            com.example.smsbackuprestore.data.state.DiagnosticLog.record(
+                "Sync",
+                "Up to date (0 new items past watermarks — 0 bytes sent)"
+            )
+            return DeltaSyncRunOutcome.UpToDate
+        }
         return DeltaSyncRunOutcome.Synced(
             batchesSent = batchesCommitted,
             lastReceipt = finalReceipt,
