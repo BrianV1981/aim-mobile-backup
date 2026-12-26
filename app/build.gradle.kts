@@ -51,6 +51,10 @@ kotlin {
     jvmToolchain(17)
 }
 
+base {
+    archivesName.set("aim-mobile-backup-v${android.defaultConfig.versionName}")
+}
+
 dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
   val composeBom = platform(libs.androidx.compose.bom)
