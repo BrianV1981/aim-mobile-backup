@@ -1,0 +1,142 @@
+package com.example.smsbackuprestore.data.model
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+object DeviceIdValidator {
+    private val SLUG_REGEX = Regex("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
+
+    fun isValid(deviceId: String): Boolean = SLUG_REGEX.matches(deviceId.trim())
+
+    fun sanitizeOrNull(deviceId: String): String? {
+        val trimmed = deviceId.trim()
+        return if (isValid(trimmed)) trimmed else null
+    }
+}
+
+@Serializable
+data class DeltaSyncConfig(
+    val serverUrl: String = "",
+    val authToken: String = "",
+    val deviceId: String = "",
+    val includeMmsMedia: Boolean = true,
+    val includeTalkerAudio: Boolean = true,
+    val talkerSafTreeUri: String? = null,
+    val audioBaselineCutoffDate: String = "",
+    val maxAudioBatchBytes: Long = DEFAULT_MAX_AUDIO_BATCH_BYTES,
+    val maxAudioBatchCount: Int = DEFAULT_MAX_AUDIO_BATCH_COUNT,
+    val autoSyncEnabled: Boolean = false,
+    val syncIntervalMinutes: Long = 60L,
+    val requireUnmeteredWifi: Boolean = true,
+    val requireBatteryNotLow: Boolean = true,
+    val requireCharging: Boolean = false,
+    val biometricEnabled: Boolean = false
+) {
+    fun validationErrors(): List<String> {
+        val errors = mutableListOf<String>()
+        val trimmedUrl = serverUrl.trim()
+        if (trimmedUrl.isBlank() || (!trimmedUrl.startsWith("http://") && !trimmedUrl.startsWith("https://"))) {
+            errors.add("Server URL must start with http:// or https://")
+        }
+        if (authToken.isBlank()) {
+            errors.add("Auth token is required")
+        }
+        if (!DeviceIdValidator.isValid(deviceId)) {
+            errors.add("Device ID slug is required (e.g. dev-phone or prod-primary)")
+        }
+        return errors
+    }
+
+    val isReadyForSync: Boolean
+        get() = validationErrors().isEmpty()
+
+    companion object {
+        const val DEFAULT_MAX_AUDIO_BATCH_BYTES = 50L * 1024L * 1024L // 50 MB
+        const val MAX_SINGLE_AUDIO_ITEM_BYTES = 200L * 1024L * 1024L // Guard below server 250 MB HTTP 413
+        const val DEFAULT_MAX_AUDIO_BATCH_COUNT = 200
+    }
+}
+
+@Serializable
+data class SyncWatermarks(
+    @SerialName("last_sms_ts_ms") val lastSmsTsMs: Long = 0L,
+    @SerialName("last_mms_ts_sec") val lastMmsTsSec: Long = 0L,
+    @SerialName("last_call_ts_ms") val lastCallTsMs: Long = 0L,
+    @SerialName("last_sync_at") val lastSyncAtIso: String? = null,
+    @SerialName("last_bundle_id") val lastBundleId: String? = null,
+    @SerialName("last_bundle_sha256") val lastBundleSha256: String? = null,
+    @SerialName("last_bundle_bytes") val lastBundleBytes: Long = 0L,
+    @SerialName("last_counts") val lastCounts: DeltaCounts? = null
+)
+
+@Serializable
+data class SyncedAudioEntry(
+    @SerialName("relative_path") val relativePath: String,
+    @SerialName("size_bytes") val sizeBytes: Long,
+    @SerialName("last_modified_ms") val lastModifiedMs: Long,
+    @SerialName("synced_at") val syncedAtIso: String,
+    @SerialName("bundle_id") val bundleId: String
+)
+
+@Serializable
+data class SyncedAudioManifest(
+    @SerialName("schema_version") val schemaVersion: String = "1.0",
+    val entries: Map<String, SyncedAudioEntry> = emptyMap()
+)
+
+@Serializable
+data class DeltaQueryWindow(
+    @SerialName("overlap_buffer_ms") val overlapBufferMs: Long,
+    @SerialName("sms_since_ts_ms") val smsSinceTsMs: Long,
+    @SerialName("mms_since_ts_sec") val mmsSinceTsSec: Long,
+    @SerialName("call_since_ts_ms") val callSinceTsMs: Long
+)
+
+@Serializable
+data class DeltaWatermarksPayload(
+    @SerialName("sms_max_ts_ms") val smsMaxTsMs: Long,
+    @SerialName("mms_max_ts_sec") val mmsMaxTsSec: Long,
+    @SerialName("call_max_ts_ms") val callMaxTsMs: Long
+)
+
+@Serializable
+data class DeltaCounts(
+    val sms: Int = 0,
+    val mms: Int = 0,
+    val media: Int = 0,
+    val calls: Int = 0,
+    val audio: Int = 0
+) {
+    val totalItems: Int
+        get() = sms + mms + calls + audio
+}
+
+@Serializable
+data class DeltaManifest(
+    @SerialName("schema_version") val schemaVersion: String = "1.0",
+    @SerialName("device_id") val deviceId: String,
+    @SerialName("bundle_id") val bundleId: String,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("query_window") val queryWindow: DeltaQueryWindow,
+    val watermarks: DeltaWatermarksPayload,
+    val counts: DeltaCounts,
+    @SerialName("audio_files") val audioFiles: List<String> = emptyList()
+)
+
+@Serializable
+data class ReceiverHealthResponse(
+    val status: String = "",
+    val service: String = "",
+    val version: String = ""
+)
+
+@Serializable
+data class DeltaAckReceipt(
+    val status: String = "",
+    @SerialName("bundle_id") val bundleId: String = "",
+    @SerialName("device_id") val deviceId: String = "",
+    val sha256: String = "",
+    @SerialName("bytes_received") val bytesReceived: Long = 0L,
+    val duplicate: Boolean = false,
+    @SerialName("received_at") val receivedAt: String = ""
+)

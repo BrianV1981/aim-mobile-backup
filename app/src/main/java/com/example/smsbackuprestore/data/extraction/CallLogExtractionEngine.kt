@@ -11,7 +11,24 @@ import kotlinx.coroutines.flow.flowOn
 
 class CallLogExtractionEngine(private val contentResolver: ContentResolver) {
 
-    fun extractCallLogs(): Flow<CallLogEntry> = flow {
+    fun getCount(sinceTimestampMs: Long = 0L): Int {
+        val sql = WatermarkQueryBuilder.buildMillisecondSelection(CallLog.Calls.DATE, sinceTimestampMs)
+        var count = 0
+        val cursor: Cursor? = contentResolver.query(
+            CallLog.Calls.CONTENT_URI,
+            arrayOf(CallLog.Calls._ID),
+            sql.selection,
+            sql.selectionArgs,
+            null
+        )
+        cursor?.use { count = it.count }
+        return count
+    }
+
+    /**
+     * Streams Call Log entries newer than [sinceTimestampMs] (strictly read-only).
+     */
+    fun extractCallLogs(sinceTimestampMs: Long = 0L): Flow<CallLogEntry> = flow {
         val projection = arrayOf(
             CallLog.Calls._ID,
             CallLog.Calls.NUMBER,
@@ -23,12 +40,14 @@ class CallLogExtractionEngine(private val contentResolver: ContentResolver) {
             CallLog.Calls.PHONE_ACCOUNT_ID
         )
 
+        val sql = WatermarkQueryBuilder.buildMillisecondSelection(CallLog.Calls.DATE, sinceTimestampMs)
+
         val cursor: Cursor? = contentResolver.query(
             CallLog.Calls.CONTENT_URI,
             projection,
-            null,
-            null,
-            "${CallLog.Calls.DATE} DESC"
+            sql.selection,
+            sql.selectionArgs,
+            "${CallLog.Calls.DATE} ASC"
         )
 
         cursor?.use { c ->
@@ -38,9 +57,6 @@ class CallLogExtractionEngine(private val contentResolver: ContentResolver) {
             val typeIdx = c.getColumnIndexOrThrow(CallLog.Calls.TYPE)
             val presentationIdx = c.getColumnIndex(CallLog.Calls.NUMBER_PRESENTATION)
             val nameIdx = c.getColumnIndex(CallLog.Calls.CACHED_NAME)
-            
-            // SubId / phone account ID handling might differ slightly based on Android version,
-            // but we fetch PHONE_ACCOUNT_ID as a fallback for sub_id
             val subIdIdx = c.getColumnIndex("subscription_id")
             val phoneAccountIdIdx = c.getColumnIndex(CallLog.Calls.PHONE_ACCOUNT_ID)
 
@@ -49,10 +65,9 @@ class CallLogExtractionEngine(private val contentResolver: ContentResolver) {
                 val date = c.getLong(dateIdx)
                 val duration = c.getLong(durationIdx)
                 val type = c.getInt(typeIdx)
-                
                 val presentation = if (presentationIdx != -1) c.getInt(presentationIdx) else 1
                 val name = if (nameIdx != -1) c.getString(nameIdx) else null
-                
+
                 val subId = if (subIdIdx != -1) {
                     c.getInt(subIdIdx)
                 } else if (phoneAccountIdIdx != -1) {
@@ -61,16 +76,17 @@ class CallLogExtractionEngine(private val contentResolver: ContentResolver) {
                     -1
                 }
 
-                val entry = CallLogEntry(
-                    number = number,
-                    date = date,
-                    duration = duration,
-                    type = type,
-                    presentation = presentation,
-                    subscriptionId = subId,
-                    contactName = name
+                emit(
+                    CallLogEntry(
+                        number = number,
+                        date = date,
+                        duration = duration,
+                        type = type,
+                        presentation = presentation,
+                        subscriptionId = subId,
+                        contactName = name
+                    )
                 )
-                emit(entry)
             }
         }
     }.flowOn(Dispatchers.IO)

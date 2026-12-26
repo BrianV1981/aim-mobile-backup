@@ -1,0 +1,81 @@
+package com.example.smsbackuprestore.data.state
+
+import android.content.Context
+import com.example.smsbackuprestore.data.model.DeltaSyncConfig
+import java.io.File
+
+class SyncConfigStore(private val context: Context) {
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun loadConfig(): DeltaSyncConfig {
+        return DeltaSyncConfig(
+            serverUrl = prefs.getString(KEY_SERVER_URL, "") ?: "",
+            authToken = prefs.getString(KEY_AUTH_TOKEN, "") ?: "",
+            deviceId = prefs.getString(KEY_DEVICE_ID, "") ?: "",
+            includeMmsMedia = prefs.getBoolean(KEY_INCLUDE_MMS_MEDIA, true),
+            includeTalkerAudio = prefs.getBoolean(KEY_INCLUDE_TALKER_AUDIO, true),
+            talkerSafTreeUri = prefs.getString(KEY_TALKER_SAF_URI, null)?.takeIf { it.isNotBlank() },
+            audioBaselineCutoffDate = prefs.getString(KEY_AUDIO_CUTOFF_DATE, "") ?: "",
+            maxAudioBatchBytes = prefs.getLong(
+                KEY_MAX_AUDIO_BATCH_BYTES,
+                DeltaSyncConfig.DEFAULT_MAX_AUDIO_BATCH_BYTES
+            ),
+            maxAudioBatchCount = prefs.getInt(
+                KEY_MAX_AUDIO_BATCH_COUNT,
+                DeltaSyncConfig.DEFAULT_MAX_AUDIO_BATCH_COUNT
+            ),
+            autoSyncEnabled = prefs.getBoolean(KEY_AUTO_SYNC_ENABLED, false),
+            syncIntervalMinutes = prefs.getLong(KEY_SYNC_INTERVAL_MINUTES, 60L),
+            requireUnmeteredWifi = prefs.getBoolean(KEY_REQUIRE_WIFI, true),
+            requireBatteryNotLow = prefs.getBoolean(KEY_REQUIRE_BATTERY_NOT_LOW, true),
+            requireCharging = prefs.getBoolean(KEY_REQUIRE_CHARGING, false),
+            biometricEnabled = prefs.getBoolean(KEY_BIOMETRIC_ENABLED, false)
+        )
+    }
+
+    fun saveConfig(config: DeltaSyncConfig) {
+        prefs.edit()
+            .putString(KEY_SERVER_URL, config.serverUrl.trim())
+            .putString(KEY_AUTH_TOKEN, config.authToken.trim())
+            .putString(KEY_DEVICE_ID, config.deviceId.trim())
+            .putBoolean(KEY_INCLUDE_MMS_MEDIA, config.includeMmsMedia)
+            .putBoolean(KEY_INCLUDE_TALKER_AUDIO, config.includeTalkerAudio)
+            .putString(KEY_TALKER_SAF_URI, config.talkerSafTreeUri ?: "")
+            .putString(KEY_AUDIO_CUTOFF_DATE, config.audioBaselineCutoffDate.trim())
+            .putLong(KEY_MAX_AUDIO_BATCH_BYTES, config.maxAudioBatchBytes)
+            .putInt(KEY_MAX_AUDIO_BATCH_COUNT, config.maxAudioBatchCount)
+            .putBoolean(KEY_AUTO_SYNC_ENABLED, config.autoSyncEnabled)
+            .putLong(KEY_SYNC_INTERVAL_MINUTES, config.syncIntervalMinutes)
+            .putBoolean(KEY_REQUIRE_WIFI, config.requireUnmeteredWifi)
+            .putBoolean(KEY_REQUIRE_BATTERY_NOT_LOW, config.requireBatteryNotLow)
+            .putBoolean(KEY_REQUIRE_CHARGING, config.requireCharging)
+            .putBoolean(KEY_BIOMETRIC_ENABLED, config.biometricEnabled)
+            .apply()
+    }
+
+    fun createWatermarkStore(): WatermarkStore {
+        return WatermarkStore(File(context.filesDir, STATE_DIR_NAME))
+    }
+
+    companion object {
+        const val PREFS_NAME = "sms_prefs"
+        const val STATE_DIR_NAME = "aim_delta_state"
+
+        // Preserves existing aim_connect_url / aim_connect_token keys for smooth upgrade
+        private const val KEY_SERVER_URL = "aim_connect_url"
+        private const val KEY_AUTH_TOKEN = "aim_connect_token"
+        private const val KEY_DEVICE_ID = "aim_device_id"
+        private const val KEY_INCLUDE_MMS_MEDIA = "include_mms_media"
+        private const val KEY_INCLUDE_TALKER_AUDIO = "include_talker_audio"
+        private const val KEY_TALKER_SAF_URI = "talker_saf_tree_uri"
+        private const val KEY_AUDIO_CUTOFF_DATE = "audio_baseline_cutoff_date"
+        private const val KEY_MAX_AUDIO_BATCH_BYTES = "max_audio_batch_bytes"
+        private const val KEY_MAX_AUDIO_BATCH_COUNT = "max_audio_batch_count"
+        private const val KEY_AUTO_SYNC_ENABLED = "auto_backup_enabled"
+        private const val KEY_SYNC_INTERVAL_MINUTES = "auto_sync_interval_minutes"
+        private const val KEY_REQUIRE_WIFI = "auto_backup_wifi"
+        private const val KEY_REQUIRE_BATTERY_NOT_LOW = "auto_backup_battery_not_low"
+        private const val KEY_REQUIRE_CHARGING = "auto_backup_charging"
+        private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
+    }
+}

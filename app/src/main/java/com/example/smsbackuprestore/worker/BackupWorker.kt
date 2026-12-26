@@ -1,70 +1,103 @@
 package com.example.smsbackuprestore.worker
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.example.smsbackuprestore.data.archiver.BackupArchiver
-import com.example.smsbackuprestore.data.archiver.BackupOrchestrator
+import com.example.smsbackuprestore.data.archiver.DeltaBundleBuilder
 import com.example.smsbackuprestore.data.extraction.CallLogExtractionEngine
 import com.example.smsbackuprestore.data.extraction.ContactsExtractionEngine
 import com.example.smsbackuprestore.data.extraction.ExtractionRepository
 import com.example.smsbackuprestore.data.extraction.MmsExtractionEngine
 import com.example.smsbackuprestore.data.extraction.SmsExtractionEngine
-import com.example.smsbackuprestore.data.sync.DriveSyncEngine
-import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.example.smsbackuprestore.data.extraction.TalkerAcrSyncEngine
+import com.example.smsbackuprestore.data.state.SyncConfigStore
+import com.example.smsbackuprestore.data.sync.AimCalendarSyncEngine
+import com.example.smsbackuprestore.data.sync.DeltaSyncCoordinator
+import com.example.smsbackuprestore.data.sync.DeltaSyncRunOutcome
+import kotlinx.coroutines.flow.emptyFlow
 import java.io.File
-import java.io.FileOutputStream
 
+/**
+ * Standalone WorkManager delta sync worker.
+ * Runs over Home Wi-Fi / Tailscale with zero Google Play Services / Drive sign-in coupling.
+ */
 class BackupWorker(
     private val appContext: Context,
     workerParams: WorkerParameters
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        val account = GoogleSignIn.getLastSignedInAccount(appContext)
-        if (account == null) {
-            // Cannot upload to drive if not signed in
+        val configStore = SyncConfigStore(appContext)
+        val config = configStore.loadConfig()
+        if (!config.isReadyForSync) {
+            Log.w(TAG, "Skipping background delta sync: ${config.validationErrors().joinToString()}")
             return Result.failure()
         }
 
-        try {
-            val contentResolver = appContext.contentResolver
-            val extractionRepository = ExtractionRepository(
-                SmsExtractionEngine(contentResolver),
-                MmsExtractionEngine(contentResolver),
-                CallLogExtractionEngine(contentResolver),
-                ContactsExtractionEngine(contentResolver)
-            )
+        val hasSmsPerm = ContextCompat.checkSelfPermission(
+            appContext, Manifest.permission.READ_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasCallPerm = ContextCompat.checkSelfPermission(
+            appContext, Manifest.permission.READ_CALL_LOG
+        ) == PackageManager.PERMISSION_GRANTED
 
-            val archiver = BackupArchiver()
-            val backupOrchestrator = BackupOrchestrator(contentResolver, extractionRepository, archiver)
-            val driveSyncEngine = DriveSyncEngine(appContext)
+        val contentResolver = appContext.contentResolver
+        val extractionRepository = ExtractionRepository(
+            SmsExtractionEngine(contentResolver),
+            MmsExtractionEngine(contentResolver),
+            CallLogExtractionEngine(contentResolver),
+            ContactsExtractionEngine(contentResolver)
+        )
+        val talkerEngine = TalkerAcrSyncEngine(appContext)
+        val coordinator = DeltaSyncCoordinator(
+            watermarkStore = configStore.createWatermarkStore(),
+            bundleBuilder = DeltaBundleBuilder(),
+            syncEngine = AimCalendarSyncEngine()
+        )
 
-            val backupFile = File(appContext.cacheDir, "sms_backup_${System.currentTimeMillis()}.zip")
-            
-            val prefs = appContext.getSharedPreferences("sms_prefs", Context.MODE_PRIVATE)
-            val isEncrypted = prefs.getBoolean("encryption_enabled", false)
-            val includeMmsMedia = prefs.getBoolean("include_mms_media", false)
-            val password = if (isEncrypted) "default_password".toCharArray() else null // TODO: retrieve secure password in a real app
+        val stagingDir = File(appContext.cacheDir, "aim_delta_staging")
+        val outcome = coordinator.runDeltaSync(
+            config = config,
+            stagingDir = stagingDir,
+            extractSms = { sinceMs -> if (hasSmsPerm) extractionRepository.extractSmsDelta(sinceMs) else emptyFlow() },
+            extractMms = { sinceSec -> if (hasSmsPerm) extractionRepository.extractMmsDelta(sinceSec) else emptyFlow() },
+            extractCalls = { sinceMs -> if (hasCallPerm) extractionRepository.extractCallLogsDelta(sinceMs) else emptyFlow() },
+            openMmsPartStream = { uri ->
+                try {
+                    contentResolver.openInputStream(Uri.parse(uri))
+                } catch (_: Exception) {
+                    null
+                }
+            },
+            planAudioBatch = { cfg, manifest -> talkerEngine.planAudioBatch(cfg, manifest) },
+            maxBatchesPerRun = 5
+        )
 
-            FileOutputStream(backupFile).use { fos ->
-                backupOrchestrator.performBackup(fos, password, includeMmsMedia)
-            }
-
-            val messageCount = extractionRepository.getTotalMessagesCount()
-            val fileId = driveSyncEngine.uploadBackupToDrive(account, backupFile, messageCount)
-
-            backupFile.delete()
-
-            return if (fileId != null) {
+        return when (outcome) {
+            is DeltaSyncRunOutcome.UpToDate -> {
+                Log.i(TAG, "Delta sync complete: already up to date.")
                 Result.success()
-            } else {
-                Result.retry()
             }
-
-        } catch (e: Exception) {
-            e.printStackTrace()
-            return Result.failure()
+            is DeltaSyncRunOutcome.Synced -> {
+                Log.i(
+                    TAG,
+                    "Delta sync ACK verified: batches=${outcome.batchesSent}, bundle=${outcome.lastReceipt.bundleId}, remainingAudio=${outcome.remainingAudioFiles}"
+                )
+                Result.success()
+            }
+            is DeltaSyncRunOutcome.Failed -> {
+                Log.w(TAG, "Delta sync failed (retryable=${outcome.retryable}): ${outcome.reason}")
+                if (outcome.retryable) Result.retry() else Result.failure()
+            }
         }
+    }
+
+    companion object {
+        private const val TAG = "AimDeltaBackupWorker"
     }
 }

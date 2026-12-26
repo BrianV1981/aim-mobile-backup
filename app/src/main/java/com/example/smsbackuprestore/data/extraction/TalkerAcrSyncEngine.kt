@@ -1,0 +1,289 @@
+package com.example.smsbackuprestore.data.extraction
+
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.DocumentsContract
+import com.example.smsbackuprestore.data.archiver.AudioPayloadItem
+import com.example.smsbackuprestore.data.archiver.DeltaXmlSerializer
+import com.example.smsbackuprestore.data.model.DeltaSyncConfig
+import com.example.smsbackuprestore.data.model.SyncedAudioManifest
+import java.io.File
+import java.io.FileInputStream
+import java.io.InputStream
+
+enum class TalkerStorageMode {
+    ALL_FILES_FAST_PATH,
+    SAF_CUSTOM_FOLDER,
+    NOT_GRANTED
+}
+
+data class TalkerStorageStatus(
+    val mode: TalkerStorageMode,
+    val resolvedPathLabel: String,
+    val isAccessible: Boolean
+)
+
+/**
+ * Dual-mode, strictly read-only Stream 4 TalkerACR audio scanner:
+ * 1. Primary Fast Path: MANAGE_EXTERNAL_STORAGE scanning /storage/emulated/0/TalkerACR/All
+ *    via native java.io.File (< 50 ms across 15,000+ .amr and .props JSON files).
+ * 2. Optional Custom Override: SAF DocumentsContract cursor query (never DocumentFile.listFiles())
+ *    for microSD or custom recorder directories.
+ */
+class TalkerAcrSyncEngine(private val context: Context) {
+
+    fun hasAllFilesAccess(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            true
+        }
+    }
+
+    fun getDefaultTalkerDir(): File {
+        return File(Environment.getExternalStorageDirectory(), DEFAULT_TALKER_SUBPATH)
+    }
+
+    fun inspectStorageStatus(safTreeUriString: String?): TalkerStorageStatus {
+        if (!safTreeUriString.isNullOrBlank()) {
+            val uri = Uri.parse(safTreeUriString)
+            val persisted = context.contentResolver.persistedUriPermissions.any {
+                it.uri == uri && it.isReadPermission
+            }
+            return TalkerStorageStatus(
+                mode = if (persisted) TalkerStorageMode.SAF_CUSTOM_FOLDER else TalkerStorageMode.NOT_GRANTED,
+                resolvedPathLabel = if (persisted) "Custom SAF Folder" else "SAF Permission Lost — Re-select Folder",
+                isAccessible = persisted
+            )
+        }
+
+        if (hasAllFilesAccess()) {
+            val dir = getDefaultTalkerDir()
+            val exists = dir.exists() && dir.isDirectory
+            return TalkerStorageStatus(
+                mode = TalkerStorageMode.ALL_FILES_FAST_PATH,
+                resolvedPathLabel = if (exists) dir.absolutePath else "${dir.absolutePath} (not found yet)",
+                isAccessible = exists
+            )
+        }
+
+        return TalkerStorageStatus(
+            mode = TalkerStorageMode.NOT_GRANTED,
+            resolvedPathLabel = "Grant All Files Access or choose a SAF folder",
+            isAccessible = false
+        )
+    }
+
+    fun discoverAudioFiles(safTreeUriString: String?): List<DiscoveredAudioFile> {
+        return if (!safTreeUriString.isNullOrBlank()) {
+            discoverViaSafDocumentsContract(Uri.parse(safTreeUriString))
+        } else if (hasAllFilesAccess()) {
+            discoverViaNativeFileApi(getDefaultTalkerDir())
+        } else {
+            emptyList()
+        }
+    }
+
+    fun planAudioBatch(
+        config: DeltaSyncConfig,
+        syncedManifest: SyncedAudioManifest
+    ): Pair<AudioBatchPlan, List<AudioPayloadItem>> {
+        if (!config.includeTalkerAudio) {
+            val emptyPlan = AudioBatchPlan(
+                selected = emptyList(),
+                totalDiscoveredCount = 0,
+                totalPendingCount = 0,
+                remainingAfterBatchCount = 0,
+                skippedByCutoffCount = 0,
+                skippedAlreadySyncedCount = 0,
+                skippedOversizeCount = 0,
+                batchBytes = 0L
+            )
+            return emptyPlan to emptyList()
+        }
+
+        val discovered = discoverAudioFiles(config.talkerSafTreeUri)
+        val plan = TalkerAcrDiffPlanner.planNextBatch(
+            discoveredFiles = discovered,
+            syncedManifest = syncedManifest,
+            baselineCutoffDate = config.audioBaselineCutoffDate,
+            maxBatchBytes = config.maxAudioBatchBytes,
+            maxBatchCount = config.maxAudioBatchCount
+        )
+
+        val isSaf = !config.talkerSafTreeUri.isNullOrBlank()
+        val payloadItems = plan.selected.map { item ->
+            AudioPayloadItem(
+                relativePath = item.relativePath,
+                sizeBytes = item.sizeBytes,
+                lastModifiedMs = item.lastModifiedMs,
+                openAudioStream = { openReadOnlyStream(item.sourceRef, isSaf) },
+                sidecarRelativePath = item.sidecarRelativePath,
+                openSidecarStream = item.sidecarSourceRef?.let { ref ->
+                    { openReadOnlyStream(ref, isSaf) }
+                }
+            )
+        }
+
+        return plan to payloadItems
+    }
+
+    /**
+     * Primary Fast Path: scans /storage/emulated/0/TalkerACR/All and .props/ via native java.io.File.
+     */
+    internal fun discoverViaNativeFileApi(talkerDir: File): List<DiscoveredAudioFile> {
+        if (!talkerDir.exists() || !talkerDir.isDirectory) return emptyList()
+
+        val propsDir = File(talkerDir, ".props")
+        val sidecarMap = hashMapOf<String, File>()
+        if (propsDir.exists() && propsDir.isDirectory) {
+            propsDir.listFiles()?.forEach { propFile ->
+                if (propFile.isFile && propFile.name.endsWith(".json", ignoreCase = true)) {
+                    sidecarMap[propFile.name] = propFile
+                }
+            }
+        }
+
+        val results = mutableListOf<DiscoveredAudioFile>()
+        talkerDir.listFiles()?.forEach { file ->
+            if (!file.isFile) return@forEach
+            val fileName = file.name
+            if (!TalkerAcrDiffPlanner.isSupportedAudioFileName(fileName)) return@forEach
+
+            val safeName = DeltaXmlSerializer.sanitizePathSegment(fileName)
+            val stem = fileName.substringBeforeLast('.')
+            val matchedSidecar = sidecarMap["$fileName.json"] ?: sidecarMap["$stem.json"]
+            val safeSidecarName = matchedSidecar?.let { DeltaXmlSerializer.sanitizePathSegment(it.name) }
+
+            results.add(
+                DiscoveredAudioFile(
+                    fileName = fileName,
+                    relativePath = "$ZIP_AUDIO_PREFIX/$safeName",
+                    sizeBytes = file.length(),
+                    lastModifiedMs = file.lastModified(),
+                    sourceRef = file.absolutePath,
+                    sidecarRelativePath = safeSidecarName?.let { "$ZIP_AUDIO_PREFIX/.props/$it" },
+                    sidecarSizeBytes = matchedSidecar?.length() ?: 0L,
+                    sidecarSourceRef = matchedSidecar?.absolutePath
+                )
+            )
+        }
+        return results
+    }
+
+    /**
+     * Optional Custom Override: direct DocumentsContract cursor queries (fast over 15k+ files;
+     * avoids DocumentFile.listFiles() IPC bottleneck).
+     */
+    private fun discoverViaSafDocumentsContract(treeUri: Uri): List<DiscoveredAudioFile> {
+        val resolver = context.contentResolver
+        val rootDocId = try {
+            DocumentsContract.getTreeDocumentId(treeUri)
+        } catch (_: Exception) {
+            return emptyList()
+        }
+
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
+        )
+
+        var propsDocId: String? = null
+        val rawAudioRows = mutableListOf<SafRow>()
+
+        resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+            val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+            val modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+            val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+
+            while (cursor.moveToNext()) {
+                val docId = if (idIdx != -1) cursor.getString(idIdx) else continue
+                val name = if (nameIdx != -1) cursor.getString(nameIdx) else continue
+                val mime = if (mimeIdx != -1) cursor.getString(mimeIdx) else ""
+                val size = if (sizeIdx != -1 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else 0L
+                val lastMod = if (modIdx != -1 && !cursor.isNull(modIdx)) cursor.getLong(modIdx) else 0L
+
+                if (mime == DocumentsContract.Document.MIME_TYPE_DIR && name == ".props") {
+                    propsDocId = docId
+                } else if (TalkerAcrDiffPlanner.isSupportedAudioFileName(name)) {
+                    rawAudioRows.add(SafRow(docId, name, size, lastMod))
+                }
+            }
+        }
+
+        val sidecarByName = hashMapOf<String, SafRow>()
+        val resolvedPropsDocId = propsDocId
+        if (resolvedPropsDocId != null) {
+            val propsChildrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, resolvedPropsDocId)
+            resolver.query(propsChildrenUri, projection, null, null, null)?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                val modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                while (cursor.moveToNext()) {
+                    val docId = if (idIdx != -1) cursor.getString(idIdx) else continue
+                    val name = if (nameIdx != -1) cursor.getString(nameIdx) else continue
+                    val size = if (sizeIdx != -1 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else 0L
+                    val lastMod = if (modIdx != -1 && !cursor.isNull(modIdx)) cursor.getLong(modIdx) else 0L
+                    if (name.endsWith(".json", ignoreCase = true)) {
+                        sidecarByName[name] = SafRow(docId, name, size, lastMod)
+                    }
+                }
+            }
+        }
+
+        return rawAudioRows.map { row ->
+            val safeName = DeltaXmlSerializer.sanitizePathSegment(row.name)
+            val stem = row.name.substringBeforeLast('.')
+            val sidecar = sidecarByName["${row.name}.json"] ?: sidecarByName["$stem.json"]
+            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, row.docId).toString()
+            val sidecarUri = sidecar?.let {
+                DocumentsContract.buildDocumentUriUsingTree(treeUri, it.docId).toString()
+            }
+            val safeSidecarName = sidecar?.let { DeltaXmlSerializer.sanitizePathSegment(it.name) }
+
+            DiscoveredAudioFile(
+                fileName = row.name,
+                relativePath = "$ZIP_AUDIO_PREFIX/$safeName",
+                sizeBytes = row.sizeBytes,
+                lastModifiedMs = row.lastModifiedMs,
+                sourceRef = docUri,
+                sidecarRelativePath = safeSidecarName?.let { "$ZIP_AUDIO_PREFIX/.props/$it" },
+                sidecarSizeBytes = sidecar?.sizeBytes ?: 0L,
+                sidecarSourceRef = sidecarUri
+            )
+        }
+    }
+
+    private fun openReadOnlyStream(sourceRef: String, isSaf: Boolean): InputStream? {
+        return try {
+            if (isSaf) {
+                context.contentResolver.openInputStream(Uri.parse(sourceRef))
+            } else {
+                FileInputStream(File(sourceRef))
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private data class SafRow(
+        val docId: String,
+        val name: String,
+        val sizeBytes: Long,
+        val lastModifiedMs: Long
+    )
+
+    companion object {
+        const val DEFAULT_TALKER_SUBPATH = "TalkerACR/All"
+        const val ZIP_AUDIO_PREFIX = "audio/TalkerACR/All"
+    }
+}

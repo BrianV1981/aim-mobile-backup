@@ -1,8 +1,9 @@
 package com.example.smsbackuprestore.data.extraction
 
-import com.example.smsbackuprestore.data.model.Message
+import com.example.smsbackuprestore.data.model.CallLogEntry
+import com.example.smsbackuprestore.data.model.MmsMessage
+import com.example.smsbackuprestore.data.model.SmsMessage
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.merge
 
 class ExtractionRepository(
     private val smsEngine: SmsExtractionEngine,
@@ -10,32 +11,20 @@ class ExtractionRepository(
     private val callLogEngine: CallLogExtractionEngine,
     private val contactsEngine: ContactsExtractionEngine
 ) {
+    fun extractSmsDelta(sinceTimestampMs: Long = 0L): Flow<SmsMessage> =
+        smsEngine.extractSms(sinceTimestampMs)
 
-    /**
-     * Returns a combined flow of SMS and MMS messages.
-     * Since these are backed by local database cursors, the flow will emit
-     * as quickly as the cursor can read.
-     */
-    fun extractAllMessages(): Flow<Message> {
-        return merge(smsEngine.extractSms(), mmsEngine.extractMms())
-    }
+    fun extractMmsDelta(sinceTimestampSec: Long = 0L): Flow<MmsMessage> =
+        mmsEngine.extractMms(sinceTimestampSec)
 
-    fun getTotalMessagesCount(): Int {
-        return smsEngine.getCount() + mmsEngine.getCount()
-    }
+    fun extractCallLogsDelta(sinceTimestampMs: Long = 0L): Flow<CallLogEntry> =
+        callLogEngine.extractCallLogs(sinceTimestampMs)
 
-    /**
-     * Returns a flow of all call log entries.
-     */
+    fun getSmsCount(sinceTimestampMs: Long = 0L): Int = smsEngine.getCount(sinceTimestampMs)
 
-    fun getTotalContactsCount(): Int {
-        return contactsEngine.getCount()
-    }
+    fun getMmsCount(sinceTimestampSec: Long = 0L): Int = mmsEngine.getCount(sinceTimestampSec)
 
-    fun extractCallLogs() = callLogEngine.extractCallLogs()
+    fun getCallLogCount(sinceTimestampMs: Long = 0L): Int = callLogEngine.getCount(sinceTimestampMs)
 
-    /**
-     * Returns a flow of raw VCard strings for all contacts.
-     */
-    fun extractContactsAsVCard() = contactsEngine.extractContactsAsVCard()
+    fun getTotalContactsCount(): Int = contactsEngine.getCount()
 }

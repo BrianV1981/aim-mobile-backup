@@ -77,9 +77,10 @@ dependencies {
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   debugImplementation(libs.androidx.compose.ui.test.manifest)
 
-  // Local tests: jUnit, coroutines, Android runner
+  // Local tests: jUnit, coroutines, MockWebServer
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
+  testImplementation(libs.okhttp.mockwebserver)
 
   // Instrumented tests: jUnit rules and runners
   androidTestImplementation(libs.androidx.test.core)
@@ -87,20 +88,11 @@ dependencies {
   androidTestImplementation(libs.androidx.test.runner)
   androidTestImplementation(libs.androidx.test.espresso.core)
 
-  // Navigation
+  // Navigation & Background Scheduling
   implementation(libs.androidx.navigation.compose)
   implementation(libs.androidx.work.runtime.ktx)
-  
-  // Google Drive & Auth
-  implementation(libs.play.services.auth)
-  implementation(libs.google.api.client.android)
-  implementation(libs.google.api.services.drive) {
-      exclude(group = "org.apache.httpcomponents")
-  }
-  
-  // OkHttp for Custom Server Sync
-  implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
-  // ZIP Compression & Encryption
-  implementation(libs.zip4j)
+  // Serialization & HTTP Transport
+  implementation(libs.kotlinx.serialization.json)
+  implementation(libs.okhttp)
 }

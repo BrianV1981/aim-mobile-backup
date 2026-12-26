@@ -11,18 +11,24 @@ import kotlinx.coroutines.flow.flowOn
 
 class SmsExtractionEngine(private val contentResolver: ContentResolver) {
 
-    fun getCount(): Int {
+    fun getCount(sinceTimestampMs: Long = 0L): Int {
+        val sql = WatermarkQueryBuilder.buildMillisecondSelection(Telephony.Sms.DATE, sinceTimestampMs)
         var count = 0
-        val cursor: Cursor? = contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms._ID), null, null, null)
+        val cursor: Cursor? = contentResolver.query(
+            Telephony.Sms.CONTENT_URI,
+            arrayOf(Telephony.Sms._ID),
+            sql.selection,
+            sql.selectionArgs,
+            null
+        )
         cursor?.use { count = it.count }
         return count
     }
 
     /**
-     * Extracts SMS messages from the device asynchronously using a Flow.
-     * This handles large datasets without blocking the main thread.
+     * Streams SMS messages newer than [sinceTimestampMs] (strictly read-only).
      */
-    fun extractSms(): Flow<SmsMessage> = flow {
+    fun extractSms(sinceTimestampMs: Long = 0L): Flow<SmsMessage> = flow {
         val projection = arrayOf(
             Telephony.Sms._ID,
             Telephony.Sms.ADDRESS,
@@ -35,12 +41,14 @@ class SmsExtractionEngine(private val contentResolver: ContentResolver) {
             Telephony.Sms.SUBSCRIPTION_ID
         )
 
+        val sql = WatermarkQueryBuilder.buildMillisecondSelection(Telephony.Sms.DATE, sinceTimestampMs)
+
         val cursor: Cursor? = contentResolver.query(
             Telephony.Sms.CONTENT_URI,
             projection,
-            null,
-            null,
-            "${Telephony.Sms.DATE} DESC"
+            sql.selection,
+            sql.selectionArgs,
+            "${Telephony.Sms.DATE} ASC"
         )
 
         cursor?.use { c ->
@@ -49,9 +57,9 @@ class SmsExtractionEngine(private val contentResolver: ContentResolver) {
             val typeIdx = c.getColumnIndexOrThrow(Telephony.Sms.TYPE)
             val bodyIdx = c.getColumnIndexOrThrow(Telephony.Sms.BODY)
             val readIdx = c.getColumnIndexOrThrow(Telephony.Sms.READ)
-            val dateSentIdx = c.getColumnIndexOrThrow(Telephony.Sms.DATE_SENT)
-            val lockedIdx = c.getColumnIndexOrThrow(Telephony.Sms.LOCKED)
-            val subIdIdx = c.getColumnIndexOrThrow(Telephony.Sms.SUBSCRIPTION_ID)
+            val dateSentIdx = c.getColumnIndex(Telephony.Sms.DATE_SENT)
+            val lockedIdx = c.getColumnIndex(Telephony.Sms.LOCKED)
+            val subIdIdx = c.getColumnIndex(Telephony.Sms.SUBSCRIPTION_ID)
 
             while (c.moveToNext()) {
                 val address = c.getString(addressIdx) ?: ""
@@ -59,22 +67,23 @@ class SmsExtractionEngine(private val contentResolver: ContentResolver) {
                 val type = c.getInt(typeIdx)
                 val body = c.getString(bodyIdx) ?: ""
                 val read = c.getInt(readIdx)
-                val dateSent = c.getLong(dateSentIdx)
-                val locked = c.getInt(lockedIdx)
-                val subId = c.getInt(subIdIdx)
+                val dateSent = if (dateSentIdx != -1) c.getLong(dateSentIdx) else 0L
+                val locked = if (lockedIdx != -1) c.getInt(lockedIdx) else 0
+                val subId = if (subIdIdx != -1) c.getInt(subIdIdx) else -1
 
-                val message = SmsMessage(
-                    address = address,
-                    date = date,
-                    type = type,
-                    body = body,
-                    read = read,
-                    dateSent = dateSent,
-                    locked = locked,
-                    subscriptionId = subId,
-                    contactName = null // Would need a separate query to ContactsContract
+                emit(
+                    SmsMessage(
+                        address = address,
+                        date = date,
+                        type = type,
+                        body = body,
+                        read = read,
+                        dateSent = dateSent,
+                        locked = locked,
+                        subscriptionId = subId,
+                        contactName = null
+                    )
                 )
-                emit(message)
             }
         }
     }.flowOn(Dispatchers.IO)

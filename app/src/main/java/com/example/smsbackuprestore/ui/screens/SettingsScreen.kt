@@ -1,24 +1,52 @@
 package com.example.smsbackuprestore.ui.screens
 
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions
-import com.google.android.gms.common.api.ApiException
+import com.example.smsbackuprestore.data.extraction.TalkerAcrDiffPlanner
+import com.example.smsbackuprestore.data.extraction.TalkerAcrSyncEngine
+import com.example.smsbackuprestore.data.model.DeltaSyncConfig
+import com.example.smsbackuprestore.data.model.DeviceIdValidator
+import com.example.smsbackuprestore.data.state.SyncConfigStore
+import com.example.smsbackuprestore.worker.WorkManagerHelper
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -26,46 +54,54 @@ fun SettingsScreen(
     onNavigateBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val prefs = context.getSharedPreferences("sms_prefs", Context.MODE_PRIVATE)
+    val configStore = remember { SyncConfigStore(context) }
+    val watermarkStore = remember { configStore.createWatermarkStore() }
+    val talkerEngine = remember { TalkerAcrSyncEngine(context) }
 
-    var driveSyncEnabled by remember { mutableStateOf(GoogleSignIn.getLastSignedInAccount(context) != null) }
-    var folderName by remember { mutableStateOf(prefs.getString("drive_folder_name", "Ad-Free SMS Backups") ?: "Ad-Free SMS Backups") }
-    var showFolderDialog by remember { mutableStateOf(false) }
-    var showPasswordDialog by remember { mutableStateOf(false) }
-    var currentPassword by remember { mutableStateOf(prefs.getString("encryption_password", "") ?: "") }
-    
-    var encryptionEnabled by remember { mutableStateOf(prefs.getBoolean("encryption_enabled", false)) }
-    var includeMmsMedia by remember { mutableStateOf(prefs.getBoolean("include_mms_media", false)) }
-    var biometricEnabled by remember { mutableStateOf(prefs.getBoolean("biometric_enabled", false)) }
-    
-    var autoBackupEnabled by remember { mutableStateOf(prefs.getBoolean("auto_backup_enabled", false)) }
-    var requireWifi by remember { mutableStateOf(prefs.getBoolean("auto_backup_wifi", true)) }
-    var requireCharging by remember { mutableStateOf(prefs.getBoolean("auto_backup_charging", false)) }
+    var config by remember { mutableStateOf(configStore.loadConfig()) }
+    var showToken by remember { mutableStateOf(false) }
+    var showResetDialog by remember { mutableStateOf(false) }
+    var storageStatus by remember { mutableStateOf(talkerEngine.inspectStorageStatus(config.talkerSafTreeUri)) }
 
-    val googleSignInClient = remember {
-        val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-            .requestEmail()
-            .requestScopes(com.google.android.gms.common.api.Scope(com.google.api.services.drive.DriveScopes.DRIVE_FILE))
-            .build()
-        GoogleSignIn.getClient(context, gso)
-    }
-
-    val googleSignInLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
-        try {
-            task.getResult(ApiException::class.java)
-            driveSyncEnabled = true
-        } catch (e: ApiException) {
-            driveSyncEnabled = false
+    fun persistConfig(updated: DeltaSyncConfig, rescheduleWorker: Boolean = false) {
+        config = updated
+        configStore.saveConfig(updated)
+        storageStatus = talkerEngine.inspectStorageStatus(updated.talkerSafTreeUri)
+        if (rescheduleWorker) {
+            WorkManagerHelper.scheduleDeltaSync(context, updated)
         }
     }
+
+    val allFilesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        storageStatus = talkerEngine.inspectStorageStatus(config.talkerSafTreeUri)
+    }
+
+    val safFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+                // Best effort persist
+            }
+            persistConfig(config.copy(talkerSafTreeUri = uri.toString()))
+        }
+    }
+
+    val deviceIdValid = DeviceIdValidator.isValid(config.deviceId)
+    val cutoffValid = config.audioBaselineCutoffDate.isBlank() ||
+        TalkerAcrDiffPlanner.parseBaselineCutoffMs(config.audioBaselineCutoffDate) != null
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Settings") },
+                title = { Text("Delta Sync Settings") },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -79,185 +115,256 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-
-            // Category: Backup Security
-            item {
-                Text(
-                    text = "Backup Security",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
-                )
-            }
+            // 1. Sovereign Receiver (aim-calendar:8765)
+            item { SectionHeader("Sovereign Receiver (aim-calendar v1)") }
             item {
                 ListItem(
-                    headlineContent = { Text("AES-256 Encryption") },
-                    supportingContent = { Text("Require a password to open your backup zip file.") },
-                    trailingContent = {
-                        Switch(
-                            checked = encryptionEnabled,
-                            onCheckedChange = { 
-                                if (it) {
-                                    showPasswordDialog = true
-                                } else {
-                                    encryptionEnabled = false
-                                    prefs.edit().putBoolean("encryption_enabled", false).apply()
-                                }
-                            }
+                    headlineContent = { Text("Direct Tailscale / Home Wi-Fi Push") },
+                    supportingContent = {
+                        Text(
+                            "Streams tiny binary delta ZIPs directly to your self-hosted aim-calendar receiver (POST /api/v1/delta) with two-phase SHA-256 receipts. Transmits both Authorization: Bearer and Aim-Connect-Webhook-Secret headers alongside X-AIM-Device-ID isolation."
                         )
                     }
                 )
             }
-            item { HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp)) }
-
-            // Category: Sovereign Sync (AIM-Connect)
             item {
-                Text(
-                    text = "Sovereign Sync (AIM-Connect)",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
-                )
-            }
-            item {
-                ListItem(
-                    headlineContent = { Text("What is AIM-Connect?") },
-                    supportingContent = { Text("AIM-Connect is an open-source, local terminal multiplexer and backend server. By entering your server URL and Webhook Secret below, this app will bypass Google Drive entirely and pipe your encrypted backups directly to your own self-hosted server for true data sovereignty.") }
-                )
-            }
-            item {
-                var aimConnectUrl by remember { mutableStateOf(prefs.getString("aim_connect_url", "") ?: "") }
                 OutlinedTextField(
-                    value = aimConnectUrl,
-                    onValueChange = { aimConnectUrl = it; prefs.edit().putString("aim_connect_url", it).apply() },
-                    label = { Text("AIM-Connect Server URL") },
-                    placeholder = { Text("e.g. http://192.168.1.100:8000") },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                    value = config.serverUrl,
+                    onValueChange = { persistConfig(config.copy(serverUrl = it), rescheduleWorker = true) },
+                    label = { Text("Receiver Base URL") },
+                    placeholder = { Text("http://100.x.y.z:8765") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
                 )
             }
             item {
-                var aimConnectToken by remember { mutableStateOf(prefs.getString("aim_connect_token", "") ?: "") }
                 OutlinedTextField(
-                    value = aimConnectToken,
-                    onValueChange = { aimConnectToken = it; prefs.edit().putString("aim_connect_token", it).apply() },
-                    label = { Text("Aim-Connect-Webhook-Secret") },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                    value = config.authToken,
+                    onValueChange = { persistConfig(config.copy(authToken = it), rescheduleWorker = true) },
+                    label = { Text("M2M Bearer / Webhook Secret Token") },
+                    singleLine = true,
+                    visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        Text(
+                            text = if (showToken) "Hide" else "Show",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clickable { showToken = !showToken }
+                                .padding(horizontal = 12.dp)
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
                 )
             }
-            item { HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp)) }
-
-            // Category: Cloud & Storage
             item {
-                Text(
-                    text = "Cloud & Storage",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
-                )
-            }
-            item {
-                ListItem(
-                    headlineContent = { Text("Google Drive Sync") },
-                    supportingContent = { Text("Automatically upload backups to your Google Drive.") },
-                    trailingContent = {
-                        Switch(
-                            checked = driveSyncEnabled,
-                            onCheckedChange = { 
-                                if (it) {
-                                    googleSignInLauncher.launch(googleSignInClient.signInIntent)
-                                } else {
-                                    googleSignInClient.signOut()
-                                    driveSyncEnabled = false
-                                }
+                OutlinedTextField(
+                    value = config.deviceId,
+                    onValueChange = { persistConfig(config.copy(deviceId = it), rescheduleWorker = true) },
+                    label = { Text("Required Device ID Slug (X-AIM-Device-ID)") },
+                    placeholder = { Text("dev-phone or prod-primary") },
+                    isError = config.deviceId.isNotBlank() && !deviceIdValid,
+                    supportingText = {
+                        Text(
+                            if (deviceIdValid) {
+                                "Isolates staging on aim-calendar (conversations/delta_inbox/${config.deviceId.trim()}/)."
+                            } else {
+                                "Required before sync. Use alphanumeric slug (e.g. dev-phone) so dev tests never touch prod notes."
                             }
                         )
-                    }
-                )
-            }
-            item {
-                ListItem(
-                    headlineContent = { Text("Drive Folder Name") },
-                    supportingContent = { Text(folderName) },
-                    modifier = Modifier.clickable(enabled = driveSyncEnabled) {
-                        showFolderDialog = true
-                    }
-                )
-            }
-
-
-            item { HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp)) }
-
-            // Category: Backup Preferences
-            item {
-                Text(
-                    text = "Backup Preferences",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp)
-                )
-            }
-            item {
-                ListItem(
-                    headlineContent = { Text("Include MMS Media") },
-                    supportingContent = { Text("Backup pictures and videos. Dramatically increases backup size.") },
-                    trailingContent = {
-                        Switch(
-                            checked = includeMmsMedia,
-                            onCheckedChange = { 
-                                includeMmsMedia = it
-                                prefs.edit().putBoolean("include_mms_media", it).apply()
-                            }
-                        )
-                    }
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
                 )
             }
 
             item { HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp)) }
 
-            // Category: Automation
-            item {
-                Text(
-                    text = "Automation",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp)
-                )
-            }
+            // 2. Streams & TalkerACR Audio Storage
+            item { SectionHeader("Streams & TalkerACR Audio") }
             item {
                 ListItem(
-                    headlineContent = { Text("Scheduled Backups") },
-                    supportingContent = { Text("Silently runs a backup in the background daily.") },
+                    headlineContent = { Text("Include Binary MMS Media") },
+                    supportingContent = { Text("Streams raw images/videos into media/ ZIP entries (eliminates 33% Base64 XML bloat).") },
                     trailingContent = {
                         Switch(
-                            checked = autoBackupEnabled,
-                            onCheckedChange = { 
-                                autoBackupEnabled = it
-                                prefs.edit().putBoolean("auto_backup_enabled", it).apply()
-                                if (it) {
-                                    com.example.smsbackuprestore.worker.WorkManagerHelper.scheduleBackup(
-                                        context, 1, requireWifi, requireCharging
-                                    )
-                                } else {
-                                    com.example.smsbackuprestore.worker.WorkManagerHelper.cancelBackup(context)
-                                }
-                            },
-                            enabled = driveSyncEnabled
+                            checked = config.includeMmsMedia,
+                            onCheckedChange = { persistConfig(config.copy(includeMmsMedia = it)) }
                         )
                     }
                 )
             }
-            if (autoBackupEnabled) {
+            item {
+                ListItem(
+                    headlineContent = { Text("Include TalkerACR Call Recordings") },
+                    supportingContent = { Text("Stream 4: scans .amr + .props/*.json strictly read-only.") },
+                    trailingContent = {
+                        Switch(
+                            checked = config.includeTalkerAudio,
+                            onCheckedChange = { persistConfig(config.copy(includeTalkerAudio = it)) }
+                        )
+                    }
+                )
+            }
+            if (config.includeTalkerAudio) {
                 item {
                     ListItem(
-                        headlineContent = { Text("Require Wi-Fi") },
-                        supportingContent = { Text("Wait for unmetered network connection.") },
+                        headlineContent = { Text("Audio Storage Source") },
+                        supportingContent = { Text(storageStatus.resolvedPathLabel) }
+                    )
+                }
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    val intent = Intent(
+                                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                        Uri.parse("package:${context.packageName}")
+                                    )
+                                    allFilesLauncher.launch(intent)
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (talkerEngine.hasAllFilesAccess()) "All Files OK" else "Grant All Files")
+                        }
+                        OutlinedButton(
+                            onClick = { safFolderLauncher.launch(null) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Custom SAF Folder")
+                        }
+                    }
+                }
+                if (!config.talkerSafTreeUri.isNullOrBlank()) {
+                    item {
+                        OutlinedButton(
+                            onClick = { persistConfig(config.copy(talkerSafTreeUri = null)) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        ) {
+                            Text("Clear Custom SAF Folder (Use Auto-Detect Fast Path)")
+                        }
+                    }
+                }
+                item {
+                    OutlinedTextField(
+                        value = config.audioBaselineCutoffDate,
+                        onValueChange = { persistConfig(config.copy(audioBaselineCutoffDate = it)) },
+                        label = { Text("Audio Baseline Cutoff Date (YYYY-MM-DD)") },
+                        placeholder = { Text("e.g. 2026-11-09") },
+                        isError = !cutoffValid,
+                        supportingText = {
+                            Text(
+                                if (cutoffValid) {
+                                    "Skips older historical recordings already diarized on aim-calendar so 15,000+ legacy .amr files are not re-uploaded."
+                                } else {
+                                    "Use ISO format YYYY-MM-DD (or leave blank for no cutoff)."
+                                }
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
+                item {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        Text("Max Audio Batch Size per ZIP", style = MaterialTheme.typography.bodyMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(25L, 50L, 100L).forEach { mb ->
+                                val bytes = mb * 1024L * 1024L
+                                FilterChip(
+                                    selected = config.maxAudioBatchBytes == bytes,
+                                    onClick = { persistConfig(config.copy(maxAudioBatchBytes = bytes)) },
+                                    label = { Text("$mb MB") }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item { HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp)) }
+
+            // 3. Standalone WorkManager Automation
+            item { SectionHeader("Background Automation (WorkManager)") }
+            item {
+                ListItem(
+                    headlineContent = { Text("Periodic Delta Sync") },
+                    supportingContent = {
+                        Text(
+                            if (config.isReadyForSync) {
+                                "Runs autonomously in the background over Wi-Fi / Tailscale and survives reboots."
+                            } else {
+                                "Configure Receiver URL, Token, and Device ID above to enable."
+                            }
+                        )
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = config.autoSyncEnabled,
+                            enabled = config.isReadyForSync,
+                            onCheckedChange = {
+                                persistConfig(config.copy(autoSyncEnabled = it), rescheduleWorker = true)
+                            }
+                        )
+                    }
+                )
+            }
+            if (config.autoSyncEnabled) {
+                item {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        Text("Sync Interval", style = MaterialTheme.typography.bodyMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(15L to "15m", 60L to "1h", 180L to "3h", 360L to "6h").forEach { (mins, label) ->
+                                FilterChip(
+                                    selected = config.syncIntervalMinutes == mins,
+                                    onClick = {
+                                        persistConfig(config.copy(syncIntervalMinutes = mins), rescheduleWorker = true)
+                                    },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                    }
+                }
+                item {
+                    ListItem(
+                        headlineContent = { Text("Require Unmetered Wi-Fi") },
+                        supportingContent = { Text("Wait for Wi-Fi; disable to allow Tailscale over cellular.") },
                         trailingContent = {
                             Switch(
-                                checked = requireWifi,
-                                onCheckedChange = { 
-                                    requireWifi = it
-                                    prefs.edit().putBoolean("auto_backup_wifi", it).apply()
-                                    com.example.smsbackuprestore.worker.WorkManagerHelper.scheduleBackup(context, 1, it, requireCharging)
+                                checked = config.requireUnmeteredWifi,
+                                onCheckedChange = {
+                                    persistConfig(config.copy(requireUnmeteredWifi = it), rescheduleWorker = true)
+                                }
+                            )
+                        }
+                    )
+                }
+                item {
+                    ListItem(
+                        headlineContent = { Text("Require Battery Not Low") },
+                        trailingContent = {
+                            Switch(
+                                checked = config.requireBatteryNotLow,
+                                onCheckedChange = {
+                                    persistConfig(config.copy(requireBatteryNotLow = it), rescheduleWorker = true)
                                 }
                             )
                         }
@@ -266,14 +373,11 @@ fun SettingsScreen(
                 item {
                     ListItem(
                         headlineContent = { Text("Require Charging") },
-                        supportingContent = { Text("Wait until device is plugged in.") },
                         trailingContent = {
                             Switch(
-                                checked = requireCharging,
-                                onCheckedChange = { 
-                                    requireCharging = it
-                                    prefs.edit().putBoolean("auto_backup_charging", it).apply()
-                                    com.example.smsbackuprestore.worker.WorkManagerHelper.scheduleBackup(context, 1, requireWifi, it)
+                                checked = config.requireCharging,
+                                onCheckedChange = {
+                                    persistConfig(config.copy(requireCharging = it), rescheduleWorker = true)
                                 }
                             )
                         }
@@ -283,135 +387,78 @@ fun SettingsScreen(
 
             item { HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp)) }
 
-            // Category: Security (Placeholder for Biometrics)
+            // 4. Security & Maintenance
+            item { SectionHeader("Security & State") }
             item {
-                Text(
-                    text = "Security",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp)
+                ListItem(
+                    headlineContent = { Text("Biometric App-Lock") },
+                    supportingContent = { Text("Require fingerprint or device PIN to open settings and telemetry.") },
+                    trailingContent = {
+                        Switch(
+                            checked = config.biometricEnabled,
+                            onCheckedChange = { persistConfig(config.copy(biometricEnabled = it)) }
+                        )
+                    }
                 )
             }
             item {
                 ListItem(
-                    headlineContent = { Text("Biometric App-Lock") },
-                    trailingContent = {
-                        Switch(
-                            checked = biometricEnabled,
-                            onCheckedChange = { 
-                                biometricEnabled = it
-                                prefs.edit().putBoolean("biometric_enabled", it).apply()
-                            }
-                        )
-                    }
+                    headlineContent = { Text("Reset Local Watermarks") },
+                    supportingContent = { Text("Clears local sync cursors & audio manifest only (never touches handset SMS/calls/audio).") },
+                    modifier = Modifier.clickable { showResetDialog = true }
                 )
             }
 
             item { HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp)) }
 
-            // Category: About & Support
-            item {
-                Text(
-                    text = "Support",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp)
-                )
-            }
+            // 5. About
+            item { SectionHeader("About") }
             item {
                 ListItem(
-                    headlineContent = { Text("Buy Me a Coffee ☕") },
-                    supportingContent = { Text("This app is 100% free and ad-free. If it saved your data, consider dropping a tip!") },
+                    headlineContent = { Text("A.I.M. Mobile Backup (MIT License)") },
+                    supportingContent = { Text("Zero ads, zero tracking, zero Play Services. View GitHub repository.") },
                     modifier = Modifier.clickable {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://buymeacoffee.com/brianv1981")))
-                    }
-                )
-            }
-            item {
-                ListItem(
-                    headlineContent = { Text("Open Source License") },
-                    supportingContent = { Text("Licensed under GPLv3. View source code.") },
-                    modifier = Modifier.clickable {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/BrianV1981/Ad-Free-SMS-Backup-Restore")))
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/BrianV1981/aim-mobile-backup"))
+                        )
                     }
                 )
             }
         }
     }
 
-    
-    if (showPasswordDialog) {
-        var tempPassword by remember { mutableStateOf(currentPassword) }
+    if (showResetDialog) {
         AlertDialog(
-            onDismissRequest = { 
-                showPasswordDialog = false 
-                if (currentPassword.isBlank()) encryptionEnabled = false
-            },
-            title = { Text("Set Encryption Password") },
+            onDismissRequest = { showResetDialog = false },
+            title = { Text("Reset Local Sync Watermarks?") },
             text = {
-                OutlinedTextField(
-                    value = tempPassword,
-                    onValueChange = { tempPassword = it },
-                    singleLine = true,
-                    label = { Text("Password") }
+                Text(
+                    "This clears local watermark timestamps and synced_audio_manifest.json so the next delta sync re-scans from baseline. No messages, calls, or recordings on your phone will be modified or deleted."
                 )
             },
             confirmButton = {
                 Button(onClick = {
-                    if (tempPassword.isNotBlank()) {
-                        currentPassword = tempPassword
-                        encryptionEnabled = true
-                        prefs.edit().putBoolean("encryption_enabled", true).apply()
-                        prefs.edit().putString("encryption_password", tempPassword).apply()
-                    } else {
-                        encryptionEnabled = false
-                        prefs.edit().putBoolean("encryption_enabled", false).apply()
-                    }
-                    showPasswordDialog = false
+                    watermarkStore.resetAllState()
+                    showResetDialog = false
                 }) {
-                    Text("Save")
+                    Text("Reset Watermarks")
                 }
             },
             dismissButton = {
-                OutlinedButton(onClick = { 
-                    showPasswordDialog = false 
-                    if (currentPassword.isBlank()) encryptionEnabled = false
-                }) {
+                OutlinedButton(onClick = { showResetDialog = false }) {
                     Text("Cancel")
                 }
             }
         )
     }
+}
 
-    if (showFolderDialog) {
-        var tempName by remember { mutableStateOf(folderName) }
-        AlertDialog(
-            onDismissRequest = { showFolderDialog = false },
-            title = { Text("Set Drive Folder Name") },
-            text = {
-                OutlinedTextField(
-                    value = tempName,
-                    onValueChange = { tempName = it },
-                    singleLine = true,
-                    label = { Text("Folder Name") }
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    if (tempName.isNotBlank()) {
-                        folderName = tempName
-                        prefs.edit().putString("drive_folder_name", tempName).apply()
-                    }
-                    showFolderDialog = false
-                }) {
-                    Text("Save")
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { showFolderDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
+@Composable
+private fun SectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp)
+    )
 }

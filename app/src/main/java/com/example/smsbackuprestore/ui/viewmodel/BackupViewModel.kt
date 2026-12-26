@@ -1,278 +1,229 @@
 package com.example.smsbackuprestore.ui.viewmodel
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.smsbackuprestore.data.archiver.BackupArchiver
-import com.example.smsbackuprestore.data.archiver.BackupOrchestrator
-import com.example.smsbackuprestore.data.extraction.ExtractionRepository
-import com.example.smsbackuprestore.data.extraction.SmsExtractionEngine
-import com.example.smsbackuprestore.data.extraction.MmsExtractionEngine
+import com.example.smsbackuprestore.data.archiver.DeltaBundleBuilder
 import com.example.smsbackuprestore.data.extraction.CallLogExtractionEngine
 import com.example.smsbackuprestore.data.extraction.ContactsExtractionEngine
+import com.example.smsbackuprestore.data.extraction.ExtractionRepository
+import com.example.smsbackuprestore.data.extraction.MmsExtractionEngine
+import com.example.smsbackuprestore.data.extraction.SmsExtractionEngine
+import com.example.smsbackuprestore.data.extraction.TalkerAcrSyncEngine
+import com.example.smsbackuprestore.data.extraction.TalkerStorageMode
+import com.example.smsbackuprestore.data.extraction.TalkerStorageStatus
+import com.example.smsbackuprestore.data.model.DeltaCounts
+import com.example.smsbackuprestore.data.model.DeltaSyncConfig
+import com.example.smsbackuprestore.data.model.SyncWatermarks
+import com.example.smsbackuprestore.data.state.SyncConfigStore
+import com.example.smsbackuprestore.data.sync.AimCalendarSyncEngine
+import com.example.smsbackuprestore.data.sync.DeltaSyncCoordinator
+import com.example.smsbackuprestore.data.sync.DeltaSyncRunOutcome
+import com.example.smsbackuprestore.data.sync.HealthCheckResult
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
 import java.io.File
-import java.io.FileOutputStream
-import java.util.Date
 
-sealed class BackupState {
-    object Idle : BackupState()
-    data class BackingUp(val progress: Float = 0f) : BackupState()
-    data class Success(val file: File, val date: Date, val messageCount: Int = 0) : BackupState()
-    data class Error(val message: String) : BackupState()
+sealed class ReceiverHealthUiState {
+    object Unchecked : ReceiverHealthUiState()
+    object Checking : ReceiverHealthUiState()
+    data class Online(val service: String, val version: String, val latencyMs: Long) : ReceiverHealthUiState()
+    data class Offline(val reason: String) : ReceiverHealthUiState()
 }
 
-class BackupViewModel(application: Application) : AndroidViewModel(application) {
-    
-    private val _backupState = MutableStateFlow<BackupState>(BackupState.Idle)
-    val backupState: StateFlow<BackupState> = _backupState.asStateFlow()
+sealed class DeltaSyncUiState {
+    object Idle : DeltaSyncUiState()
+    data class Running(val stage: String, val detail: String) : DeltaSyncUiState()
+    object UpToDate : DeltaSyncUiState()
+    data class Success(
+        val batchesSent: Int,
+        val bundleId: String,
+        val sha256Short: String,
+        val bytesSent: Long,
+        val counts: DeltaCounts,
+        val remainingAudioFiles: Int
+    ) : DeltaSyncUiState()
+    data class Error(val message: String) : DeltaSyncUiState()
+}
 
-    private val contentResolver = getApplication<android.app.Application>().contentResolver
+data class DeltaDashboardUiState(
+    val config: DeltaSyncConfig = DeltaSyncConfig(),
+    val watermarks: SyncWatermarks = SyncWatermarks(),
+    val syncedAudioCount: Int = 0,
+    val pendingAudioCount: Int = 0,
+    val talkerStorageStatus: TalkerStorageStatus = TalkerStorageStatus(
+        mode = TalkerStorageMode.NOT_GRANTED,
+        resolvedPathLabel = "Checking storage access...",
+        isAccessible = false
+    ),
+    val healthState: ReceiverHealthUiState = ReceiverHealthUiState.Unchecked,
+    val syncState: DeltaSyncUiState = DeltaSyncUiState.Idle
+)
+
+class BackupViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val appContext = getApplication<Application>()
+    private val configStore = SyncConfigStore(appContext)
+    private val watermarkStore = configStore.createWatermarkStore()
+    private val syncEngine = AimCalendarSyncEngine()
+    private val talkerEngine = TalkerAcrSyncEngine(appContext)
+    private val contentResolver = appContext.contentResolver
     private val extractionRepository = ExtractionRepository(
         SmsExtractionEngine(contentResolver),
         MmsExtractionEngine(contentResolver),
         CallLogExtractionEngine(contentResolver),
         ContactsExtractionEngine(contentResolver)
     )
-    private val backupArchiver by lazy { BackupArchiver() }
-    private val backupOrchestrator by lazy { BackupOrchestrator(contentResolver, extractionRepository, backupArchiver) }
+    private val coordinator = DeltaSyncCoordinator(
+        watermarkStore = watermarkStore,
+        bundleBuilder = DeltaBundleBuilder(),
+        syncEngine = syncEngine
+    )
 
+    private val _uiState = MutableStateFlow(DeltaDashboardUiState())
+    val uiState: StateFlow<DeltaDashboardUiState> = _uiState.asStateFlow()
 
-    private val _availableCounts = MutableStateFlow<Pair<Int, Int>?>(null)
-    val availableCounts: StateFlow<Pair<Int, Int>?> = _availableCounts.asStateFlow()
+    init {
+        refreshTelemetry()
+    }
 
-    fun fetchCounts() {
+    fun refreshTelemetry() {
         viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val messages = extractionRepository.getTotalMessagesCount()
-                val contacts = extractionRepository.getTotalContactsCount()
-                _availableCounts.value = Pair(messages, contacts)
-            } catch (e: Exception) {
-                // Ignore
+            val config = configStore.loadConfig()
+            val watermarks = watermarkStore.readWatermarks()
+            val syncedAudioManifest = watermarkStore.readSyncedAudioManifest()
+            val storageStatus = talkerEngine.inspectStorageStatus(config.talkerSafTreeUri)
+            val pendingAudio = if (config.includeTalkerAudio && storageStatus.isAccessible) {
+                try {
+                    val (plan, _) = talkerEngine.planAudioBatch(config, syncedAudioManifest)
+                    plan.totalPendingCount
+                } catch (_: Exception) {
+                    0
+                }
+            } else {
+                0
+            }
+
+            _uiState.update { current ->
+                current.copy(
+                    config = config,
+                    watermarks = watermarks,
+                    syncedAudioCount = syncedAudioManifest.entries.size,
+                    pendingAudioCount = pendingAudio,
+                    talkerStorageStatus = storageStatus
+                )
             }
         }
     }
 
-    fun startBackup(outputDir: File) {
+    fun testReceiverHealth() {
+        val config = configStore.loadConfig()
+        if (config.serverUrl.isBlank()) {
+            _uiState.update {
+                it.copy(healthState = ReceiverHealthUiState.Offline("Configure Receiver URL in Settings first"))
+            }
+            return
+        }
 
-        if (_backupState.value is BackupState.BackingUp) return
-        
-        _backupState.value = BackupState.BackingUp(0f)
-        
-        viewModelScope.launch {
-            try {
-                val backupFile = File(outputDir, "sms_backup_${System.currentTimeMillis()}.zip")
-                val prefs = getApplication<android.app.Application>().getSharedPreferences("sms_prefs", android.content.Context.MODE_PRIVATE)
-                val includeMmsMedia = prefs.getBoolean("include_mms_media", false)
-                
-                FileOutputStream(backupFile).use { fos ->
-                    val isEncrypted = prefs.getBoolean("encryption_enabled", false)
-                    val password = if (isEncrypted) prefs.getString("encryption_password", "")?.toCharArray() else null
-                    backupOrchestrator.performBackup(fos, password, includeMmsMedia) { progress ->
-                        _backupState.value = BackupState.BackingUp(progress)
+        _uiState.update { it.copy(healthState = ReceiverHealthUiState.Checking) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = syncEngine.checkHealth(config.serverUrl, config.authToken)
+            val nextHealth = when (result) {
+                is HealthCheckResult.Online -> ReceiverHealthUiState.Online(
+                    service = result.response.service.ifBlank { "aim-calendar-receiver" },
+                    version = result.response.version.ifBlank { "1.0" },
+                    latencyMs = result.latencyMs
+                )
+                is HealthCheckResult.Offline -> ReceiverHealthUiState.Offline(result.reason)
+            }
+            _uiState.update { it.copy(healthState = nextHealth) }
+        }
+    }
+
+    fun syncDeltaNow() {
+        if (_uiState.value.syncState is DeltaSyncUiState.Running) return
+
+        val config = configStore.loadConfig()
+        val errors = config.validationErrors()
+        if (errors.isNotEmpty()) {
+            _uiState.update {
+                it.copy(
+                    config = config,
+                    syncState = DeltaSyncUiState.Error(errors.joinToString("\n"))
+                )
+            }
+            return
+        }
+
+        val hasSmsPerm = ContextCompat.checkSelfPermission(
+            appContext, Manifest.permission.READ_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasCallPerm = ContextCompat.checkSelfPermission(
+            appContext, Manifest.permission.READ_CALL_LOG
+        ) == PackageManager.PERMISSION_GRANTED
+
+        _uiState.update {
+            it.copy(
+                config = config,
+                syncState = DeltaSyncUiState.Running("Starting Delta Sync", "Device: ${config.deviceId}")
+            )
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val stagingDir = File(appContext.cacheDir, "aim_delta_staging")
+            val outcome = try {
+                coordinator.runDeltaSync(
+                    config = config,
+                    stagingDir = stagingDir,
+                    extractSms = { sinceMs -> if (hasSmsPerm) extractionRepository.extractSmsDelta(sinceMs) else emptyFlow() },
+                    extractMms = { sinceSec -> if (hasSmsPerm) extractionRepository.extractMmsDelta(sinceSec) else emptyFlow() },
+                    extractCalls = { sinceMs -> if (hasCallPerm) extractionRepository.extractCallLogsDelta(sinceMs) else emptyFlow() },
+                    openMmsPartStream = { uri ->
+                        try {
+                            contentResolver.openInputStream(Uri.parse(uri))
+                        } catch (_: Exception) {
+                            null
+                        }
+                    },
+                    planAudioBatch = { cfg, manifest -> talkerEngine.planAudioBatch(cfg, manifest) },
+                    maxBatchesPerRun = 5,
+                    onStageUpdate = { stage, detail ->
+                        _uiState.update { state ->
+                            state.copy(syncState = DeltaSyncUiState.Running(stage, detail))
+                        }
                     }
-                }
-                
-                // Check if Google Drive is enabled (Signed In)
-                val messageCount = extractionRepository.getTotalMessagesCount()
-                
-                // AIM-Connect Sync
-                val aimConnectUrl = prefs.getString("aim_connect_url", "")
-                val aimConnectToken = prefs.getString("aim_connect_token", "")
-                if (!aimConnectUrl.isNullOrBlank() && !aimConnectToken.isNullOrBlank()) {
-                    val aimConnectSyncEngine = com.example.smsbackuprestore.data.sync.AimConnectSyncEngine(getApplication())
-                    val success = aimConnectSyncEngine.uploadBackupToAimConnect(aimConnectUrl, aimConnectToken, backupFile)
-                    if (!success) {
-                        _backupState.value = BackupState.Error("Backup created locally, but AIM-Connect upload failed.")
-                        return@launch
-                    }
-                }
-
-                // Google Drive Sync
-                val account = com.google.android.gms.auth.api.signin.GoogleSignIn.getLastSignedInAccount(getApplication())
-                if (account != null) {
-                    val driveSyncEngine = com.example.smsbackuprestore.data.sync.DriveSyncEngine(getApplication())
-                    val fileId = driveSyncEngine.uploadBackupToDrive(account, backupFile, messageCount)
-                    if (fileId == null) {
-                        _backupState.value = BackupState.Error("Backup created locally, but Google Drive upload failed.")
-                        return@launch
-                    }
-                }
-                
-                _backupState.value = BackupState.Success(backupFile, Date(), messageCount)
-                // Clean up temp file
-                if (backupFile.exists()) {
-                    backupFile.delete()
-                }
+                )
             } catch (e: Exception) {
-                e.printStackTrace()
-                _backupState.value = BackupState.Error(e.localizedMessage ?: "Unknown error occurred")
+                DeltaSyncRunOutcome.Failed(
+                    reason = e.localizedMessage ?: "Unexpected sync failure",
+                    retryable = true
+                )
             }
+
+            val nextSyncState = when (outcome) {
+                is DeltaSyncRunOutcome.UpToDate -> DeltaSyncUiState.UpToDate
+                is DeltaSyncRunOutcome.Synced -> DeltaSyncUiState.Success(
+                    batchesSent = outcome.batchesSent,
+                    bundleId = outcome.lastReceipt.bundleId,
+                    sha256Short = outcome.lastReceipt.sha256.take(12),
+                    bytesSent = outcome.totalBytesSent,
+                    counts = outcome.totalCounts,
+                    remainingAudioFiles = outcome.remainingAudioFiles
+                )
+                is DeltaSyncRunOutcome.Failed -> DeltaSyncUiState.Error(outcome.reason)
+            }
+
+            _uiState.update { it.copy(syncState = nextSyncState) }
+            refreshTelemetry()
         }
     }
-    
-    fun resetState() {
-        _backupState.value = BackupState.Idle
-    }
-    
-    private val _restoreState = MutableStateFlow<RestoreState>(RestoreState.Idle)
-    val restoreState: StateFlow<RestoreState> = _restoreState.asStateFlow()
-    
-    fun fetchRestoreOptions() {
-        _restoreState.value = RestoreState.Loading
-        viewModelScope.launch {
-            val account = com.google.android.gms.auth.api.signin.GoogleSignIn.getLastSignedInAccount(getApplication())
-            if (account == null) {
-                _restoreState.value = RestoreState.Error("Google Drive is not connected. Enable it in settings first.")
-                return@launch
-            }
-            
-            val driveSyncEngine = com.example.smsbackuprestore.data.sync.DriveSyncEngine(getApplication())
-            val manifest = driveSyncEngine.fetchManifest(account)
-            
-            if (manifest == null || manifest.entries.isEmpty()) {
-                _restoreState.value = RestoreState.Error("No backups found in Google Drive.")
-            } else {
-                _restoreState.value = RestoreState.Options(manifest)
-            }
-        }
-    }
-    
-    fun resetRestoreState() {
-        _restoreState.value = RestoreState.Idle
-    }
-
-    fun startRestoreDryRun(manifestEntry: com.example.smsbackuprestore.data.model.BackupEntry) {
-        startRestoreProcess(manifestEntry, isDryRun = true)
-    }
-
-    fun startRealRestore(manifestEntry: com.example.smsbackuprestore.data.model.BackupEntry) {
-        startRestoreProcess(manifestEntry, isDryRun = false)
-    }
-
-    private fun startRestoreProcess(manifestEntry: com.example.smsbackuprestore.data.model.BackupEntry, isDryRun: Boolean) {
-        viewModelScope.launch {
-            try {
-                val account = com.google.android.gms.auth.api.signin.GoogleSignIn.getLastSignedInAccount(getApplication())
-                if (account == null) {
-                    _restoreState.value = RestoreState.Error("Not signed into Google Drive.")
-                    return@launch
-                }
-                
-                _restoreState.value = RestoreState.Downloading
-                
-                val driveSyncEngine = com.example.smsbackuprestore.data.sync.DriveSyncEngine(getApplication())
-                val destFile = File(getApplication<android.app.Application>().cacheDir, "restore_temp.zip")
-                val downloadSuccess = driveSyncEngine.downloadBackupFromDrive(account, manifestEntry.fileId, destFile)
-                
-                if (!downloadSuccess) {
-                    _restoreState.value = RestoreState.Error("Failed to download backup from Google Drive.")
-                    return@launch
-                }
-                
-                // Get password from prefs if it exists, otherwise null
-                val prefs = getApplication<android.app.Application>().getSharedPreferences("sms_prefs", android.content.Context.MODE_PRIVATE)
-                val isEncryptedPref = prefs.getBoolean("encryption_enabled", false)
-                val savedPassword = if (isEncryptedPref) prefs.getString("encryption_password", "")?.toCharArray() else null
-                
-                executeExtractionAndParsing(manifestEntry, isDryRun, destFile, savedPassword)
-                
-            } catch (e: Exception) {
-                e.printStackTrace()
-                _restoreState.value = RestoreState.Error(e.localizedMessage ?: "Unknown error during restore process")
-            }
-        }
-    }
-    
-    fun resumeRestoreWithPassword(manifestEntry: com.example.smsbackuprestore.data.model.BackupEntry, isDryRun: Boolean, password: CharArray) {
-        viewModelScope.launch {
-            val destFile = File(getApplication<android.app.Application>().cacheDir, "restore_temp.zip")
-            if (!destFile.exists()) {
-                _restoreState.value = RestoreState.Error("Downloaded backup file is missing. Please try again.")
-                return@launch
-            }
-            executeExtractionAndParsing(manifestEntry, isDryRun, destFile, password)
-        }
-    }
-    
-    private suspend fun executeExtractionAndParsing(
-        manifestEntry: com.example.smsbackuprestore.data.model.BackupEntry,
-        isDryRun: Boolean,
-        destFile: File,
-        password: CharArray?
-    ) {
-        try {
-            _restoreState.value = RestoreState.Extracting
-            val extractDir = File(getApplication<android.app.Application>().cacheDir, "restore_extracted")
-            if (extractDir.exists()) extractDir.deleteRecursively()
-            extractDir.mkdirs()
-            
-            // Check if ZIP is encrypted using Zip4j before trying to extract blindly
-            val zipFile = net.lingala.zip4j.ZipFile(destFile)
-            if (zipFile.isEncrypted && (password == null || password.isEmpty())) {
-                _restoreState.value = RestoreState.RequirePassword(manifestEntry, isDryRun)
-                return
-            }
-            
-            val archiver = BackupArchiver()
-            archiver.extractArchive(destFile, extractDir, password)
-            
-            _restoreState.value = RestoreState.Parsing(0, 0)
-            val messagesFile = File(extractDir, "messages.xml")
-            val restoreOrchestrator = com.example.smsbackuprestore.data.archiver.RestoreOrchestrator()
-            
-            val counts = if (isDryRun) {
-                restoreOrchestrator.parseMessagesXmlDryRun(messagesFile) { sms, mms ->
-                    _restoreState.value = RestoreState.Parsing(sms, mms)
-                }
-            } else {
-                restoreOrchestrator.parseAndRestoreMessages(getApplication<android.app.Application>(), messagesFile) { sms, mms ->
-                    _restoreState.value = RestoreState.Parsing(sms, mms)
-                }
-            }
-            
-            // Clean up
-            destFile.delete()
-            extractDir.deleteRecursively()
-            
-            if (isDryRun) {
-                _restoreState.value = RestoreState.Success(counts)
-            } else {
-                _restoreState.value = RestoreState.SuccessReal(counts)
-            }
-            
-        } catch (e: net.lingala.zip4j.exception.ZipException) {
-            e.printStackTrace()
-            // If the zip exception is due to a bad password, ask again
-            if (e.message?.contains("password", ignoreCase = true) == true || e.message?.contains("mac", ignoreCase = true) == true) {
-                _restoreState.value = RestoreState.RequirePassword(manifestEntry, isDryRun)
-            } else {
-                _restoreState.value = RestoreState.Error("Corrupt ZIP or extraction failed: ")
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            _restoreState.value = RestoreState.Error(e.localizedMessage ?: "Unknown error during extraction")
-        }
-    }
-
-    fun setRestoreError(message: String) {
-        _restoreState.value = RestoreState.Error(message)
-    }
-}
-
-sealed class RestoreState {
-    object Idle : RestoreState()
-    object Loading : RestoreState()
-    object Downloading : RestoreState()
-    object Extracting : RestoreState()
-    data class Parsing(val smsCount: Int, val mmsCount: Int) : RestoreState()
-    data class Success(val result: com.example.smsbackuprestore.data.archiver.RestoreResult) : RestoreState()
-    data class SuccessReal(val result: com.example.smsbackuprestore.data.archiver.RestoreResult) : RestoreState()
-    data class Options(val manifest: com.example.smsbackuprestore.data.model.BackupManifest) : RestoreState()
-    data class RequirePassword(val entry: com.example.smsbackuprestore.data.model.BackupEntry, val isDryRun: Boolean) : RestoreState()
-    data class Error(val message: String) : RestoreState()
 }

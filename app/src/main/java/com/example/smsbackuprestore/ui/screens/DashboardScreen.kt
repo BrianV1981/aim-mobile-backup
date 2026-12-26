@@ -4,36 +4,64 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.background
-import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.Image
-import androidx.compose.ui.res.painterResource
-import com.example.smsbackuprestore.R
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.smsbackuprestore.ui.viewmodel.BackupState
+import com.example.smsbackuprestore.data.extraction.TalkerStorageMode
 import com.example.smsbackuprestore.ui.viewmodel.BackupViewModel
+import com.example.smsbackuprestore.ui.viewmodel.DeltaSyncUiState
+import com.example.smsbackuprestore.ui.viewmodel.ReceiverHealthUiState
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -41,44 +69,53 @@ fun DashboardScreen(
     onNavigateToSettings: () -> Unit,
     viewModel: BackupViewModel = viewModel()
 ) {
-    val backupState by viewModel.backupState.collectAsState()
-    val availableCounts by viewModel.availableCounts.collectAsState()
+    val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
-    
+
     val requiredPermissions = arrayOf(
         Manifest.permission.READ_SMS,
         Manifest.permission.READ_CALL_LOG,
         Manifest.permission.READ_CONTACTS
     )
-    
-    var hasPermissions by remember { mutableStateOf(false) }
-    LaunchedEffect(context) {
-        hasPermissions = requiredPermissions.all {
+
+    var hasTelemetryPermissions by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        hasTelemetryPermissions = requiredPermissions.all {
             ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
         }
-        if (hasPermissions) {
-            viewModel.fetchCounts()
-        }
+        viewModel.refreshTelemetry()
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { permissions ->
-        val allGranted = permissions.values.all { it }
-        if (allGranted) {
-            hasPermissions = true
-            viewModel.fetchCounts()
-            viewModel.startBackup(context.cacheDir)
-        } else {
-            // Handle denied permission visually (TODO: show snackbar)
+    ) { results ->
+        hasTelemetryPermissions = results.values.all { it }
+        viewModel.refreshTelemetry()
+        if (hasTelemetryPermissions && uiState.config.isReadyForSync) {
+            viewModel.syncDeltaNow()
         }
     }
+
+    val isRunning = uiState.syncState is DeltaSyncUiState.Running
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Ad-Free SMS Backup") },
+                title = {
+                    Column {
+                        Text("A.I.M. Mobile Backup", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Sovereign 4-Stream Delta Shipper",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
                 actions = {
+                    IconButton(onClick = { viewModel.refreshTelemetry() }) {
+                        Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh Telemetry")
+                    }
                     IconButton(onClick = onNavigateToSettings) {
                         Icon(imageVector = Icons.Default.Settings, contentDescription = "Settings")
                     }
@@ -90,331 +127,293 @@ fun DashboardScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            
-            // Hero Image Logo
-            Image(
-                painter = painterResource(id = R.mipmap.ic_launcher_round),
-                contentDescription = "App Logo",
-                modifier = Modifier
-                    .size(160.dp)
-                    .padding(top = 32.dp)
-            )
-            
-            Spacer(modifier = Modifier.weight(1f))
-            
-            // Status Card
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
+            // 1. Device Isolation & Receiver Health Card
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                                        Text(
-                        text = when(backupState) {
-                            is BackupState.Idle -> {
-                                if (availableCounts != null) {
-                                    "Ready to backup  messages and  contacts to the cloud."
-                                } else {
-                                    "Your messages and call logs are ready to be backed up to the cloud."
-                                }
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Shield,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Receiver & Device Isolation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (uiState.config.deviceId.isNotBlank()) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.errorContainer
                             }
-                            is BackupState.BackingUp -> "Encrypting and syncing your data... Please wait."
-                            is BackupState.Success -> "Safely backed up  messages to the cloud."
-                            is BackupState.Error -> "An error occurred during backup."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center,
+                        ) {
+                            Text(
+                                text = uiState.config.deviceId.ifBlank { "UNSET DEVICE ID" },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = uiState.config.serverUrl.ifBlank { "Receiver URL not configured (open Settings)" },
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    
 
-                    if (backupState is BackupState.BackingUp) {
-                        Spacer(modifier = Modifier.height(16.dp))
-                        
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Progress", style = MaterialTheme.typography.bodySmall)
-                            Text("${((viewModel.backupState.value as BackupState.BackingUp).progress * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                        }
-                        
-                        Spacer(modifier = Modifier.height(4.dp))
-                        val progressValue = (viewModel.backupState.value as BackupState.BackingUp).progress
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(fraction = progressValue)
-                                    .fillMaxHeight()
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
-                        }
+                    val healthText = when (val h = uiState.healthState) {
+                        is ReceiverHealthUiState.Unchecked -> "Health: Not checked yet"
+                        is ReceiverHealthUiState.Checking -> "Health: Pinging GET /api/v1/health..."
+                        is ReceiverHealthUiState.Online -> "Online: ${h.service} v${h.version} (${h.latencyMs} ms)"
+                        is ReceiverHealthUiState.Offline -> "Offline: ${h.reason}"
+                    }
+                    val healthColor = when (uiState.healthState) {
+                        is ReceiverHealthUiState.Online -> MaterialTheme.colorScheme.tertiary
+                        is ReceiverHealthUiState.Offline -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Text(text = healthText, style = MaterialTheme.typography.bodySmall, color = healthColor)
+
+                    if (!uiState.config.isReadyForSync) {
+                        Text(
+                            text = "Action required: ${uiState.config.validationErrors().joinToString(" • ")}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
                     }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { viewModel.testReceiverHealth() },
+                            enabled = uiState.healthState !is ReceiverHealthUiState.Checking,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.HealthAndSafety, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Test Health")
+                        }
+                        OutlinedButton(
+                            onClick = onNavigateToSettings,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Configure")
+                        }
+                    }
                 }
             }
-            
-            Spacer(modifier = Modifier.height(32.dp))
-            
-            // Primary Actions
+
+            // 2. 4-Stream Watermark Horizons Card
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "4-Stream Watermark Horizons (Read-Only)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    StreamHorizonRow(
+                        title = "1. SMS Messages",
+                        value = formatEpochMs(uiState.watermarks.lastSmsTsMs),
+                        detail = if (hasTelemetryPermissions) "READ_SMS granted • -5m overlap" else "READ_SMS permission required"
+                    )
+                    HorizontalDivider()
+                    StreamHorizonRow(
+                        title = "2. MMS + Binary Media",
+                        value = formatEpochMs(uiState.watermarks.lastMmsTsSec * 1000L),
+                        detail = if (uiState.config.includeMmsMedia) "Raw binary media/ ZIP parts (zero Base64)" else "Text-only MMS mode"
+                    )
+                    HorizontalDivider()
+                    StreamHorizonRow(
+                        title = "3. Call Logs",
+                        value = formatEpochMs(uiState.watermarks.lastCallTsMs),
+                        detail = if (hasTelemetryPermissions) "READ_CALL_LOG granted • defeats 2,000-row cap" else "READ_CALL_LOG permission required"
+                    )
+                    HorizontalDivider()
+
+                    val storageLabel = when (uiState.talkerStorageStatus.mode) {
+                        TalkerStorageMode.ALL_FILES_FAST_PATH -> "All Files Fast Path"
+                        TalkerStorageMode.SAF_CUSTOM_FOLDER -> "SAF Custom Folder"
+                        TalkerStorageMode.NOT_GRANTED -> "Storage Not Granted"
+                    }
+                    val cutoffLabel = uiState.config.audioBaselineCutoffDate.ifBlank { "No cutoff" }
+                    StreamHorizonRow(
+                        title = "4. TalkerACR Audio",
+                        value = "${uiState.syncedAudioCount} synced • ${uiState.pendingAudioCount} queued",
+                        detail = "$storageLabel • Cutoff: $cutoffLabel • Cap: ${uiState.config.maxAudioBatchBytes / (1024 * 1024)} MB"
+                    )
+                }
+            }
+
+            // 3. Live Sync Status / Last Verified SHA-256 Receipt Card
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when (val state = uiState.syncState) {
+                        is DeltaSyncUiState.Running -> {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(state.stage, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            }
+                            Text(state.detail, style = MaterialTheme.typography.bodySmall)
+                        }
+                        is DeltaSyncUiState.UpToDate -> {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.CloudDone, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("All 4 streams are up to date.", style = MaterialTheme.typography.titleSmall)
+                            }
+                        }
+                        is DeltaSyncUiState.Success -> {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Two-Phase SHA-256 ACK Verified", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            }
+                            Text(
+                                text = "Bundle: ${state.bundleId}\nSHA-256: ${state.sha256Short}... • ${formatBytes(state.bytesSent)}\nShipped: ${state.counts.sms} SMS, ${state.counts.mms} MMS (${state.counts.media} media), ${state.counts.calls} calls, ${state.counts.audio} audio" +
+                                    if (state.remainingAudioFiles > 0) "\n${state.remainingAudioFiles} audio files queued for next batch" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                        is DeltaSyncUiState.Error -> {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Error, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Sync Paused — Watermarks Untouched", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
+                            }
+                            Text(state.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+                        is DeltaSyncUiState.Idle -> {
+                            val lastBundle = uiState.watermarks.lastBundleId
+                            if (lastBundle != null) {
+                                Text("Last Verified Receipt", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = "Bundle: $lastBundle\nSHA-256: ${uiState.watermarks.lastBundleSha256?.take(12) ?: "-"}... • ${formatBytes(uiState.watermarks.lastBundleBytes)}\nAt: ${uiState.watermarks.lastSyncAtIso ?: "-"}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            } else {
+                                Text("Ready for First Delta Sync", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = "Zero-deletion policy active: this app never modifies or deletes messages, calls, or recordings on your phone.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Primary Action Button
             Button(
-                onClick = { 
-                    if (hasPermissions) {
-                        viewModel.startBackup(context.cacheDir) 
-                    } else {
+                onClick = {
+                    if (!hasTelemetryPermissions) {
                         permissionLauncher.launch(requiredPermissions)
+                    } else {
+                        viewModel.syncDeltaNow()
                     }
                 },
-                modifier = Modifier.fillMaxWidth().height(60.dp),
-                enabled = backupState !is BackupState.BackingUp,
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Text("Backup Now", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            }
-            
-            Spacer(modifier = Modifier.height(16.dp))
-            
-            OutlinedButton(
-                onClick = { viewModel.fetchRestoreOptions() },
-                modifier = Modifier.fillMaxWidth().height(60.dp),
-                enabled = backupState !is BackupState.BackingUp,
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Text("Restore Data", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            }
-            
-            Spacer(modifier = Modifier.height(48.dp))
-        }
-    }
-    
-    val restoreState by viewModel.restoreState.collectAsState()
-    
-    var showBackupConfirmDialog by remember { mutableStateOf(false) }
-    
-    val roleManager = context.getSystemService(android.content.Context.ROLE_SERVICE) as? android.app.role.RoleManager
-    val defaultSmsLauncherForBackup = rememberLauncherForActivityResult(
-        contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        // Whether they accepted or denied, we start the backup. 
-        // If they accepted, we get the restricted messages. If denied, we get what we can.
-        viewModel.startBackup(context.cacheDir)
-    }
-    
-    if (showBackupConfirmDialog) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showBackupConfirmDialog = false },
-            title = { Text("Android 14+ Restricted Messages") },
-            text = { Text("To successfully back up restricted messages (like RCS chats, bank codes, or advanced messages), Android requires this app to temporarily become your Default SMS App during the backup.\n\nAfter the backup completes, you will be prompted to switch it back.") },
-            confirmButton = {
-                Button(onClick = {
-                    showBackupConfirmDialog = false
-                    val intent = roleManager?.createRequestRoleIntent(android.app.role.RoleManager.ROLE_SMS)
-                    if (intent != null) {
-                        defaultSmsLauncherForBackup.launch(intent)
-                    } else {
-                        viewModel.startBackup(context.cacheDir)
-                    }
-                }) {
-                    Text("Allow & Backup")
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = {
-                    showBackupConfirmDialog = false
-                    viewModel.startBackup(context.cacheDir)
-                }) {
-                    Text("Skip & Backup")
-                }
-            }
-        )
-    }
-    
-    if (restoreState !is com.example.smsbackuprestore.ui.viewmodel.RestoreState.Idle) {
-        ModalBottomSheet(
-            onDismissRequest = { viewModel.resetRestoreState() }
-        ) {
-            Column(
+                enabled = !isRunning && (!hasTelemetryPermissions || uiState.config.isReadyForSync),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .height(56.dp)
             ) {
-                Text("Restore Backup", style = MaterialTheme.typography.headlineSmall)
-                Spacer(modifier = Modifier.height(16.dp))
-                
-                when (restoreState) {
-                    is com.example.smsbackuprestore.ui.viewmodel.RestoreState.Loading -> {
-                        CircularProgressIndicator()
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text("Fetching backup history from Google Drive...")
-                    }
-                    is com.example.smsbackuprestore.ui.viewmodel.RestoreState.Downloading -> {
-                        CircularProgressIndicator()
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text("Downloading backup from Google Drive...")
-                    }
-                    is com.example.smsbackuprestore.ui.viewmodel.RestoreState.Extracting -> {
-                        CircularProgressIndicator()
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text("Decrypting and unzipping archive...")
-                    }
-                    is com.example.smsbackuprestore.ui.viewmodel.RestoreState.RequirePassword -> {
-                        val reqState = restoreState as com.example.smsbackuprestore.ui.viewmodel.RestoreState.RequirePassword
-                        var enteredPassword by remember { mutableStateOf("") }
-                        
-                        Icon(imageVector = Icons.Default.Lock, contentDescription = "Encrypted", modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text("Encrypted Backup", style = MaterialTheme.typography.titleLarge)
-                        Text("This backup was encrypted. Please enter the password you set during backup to unlock it.")
-                        
-                        Spacer(modifier = Modifier.height(16.dp))
-                        OutlinedTextField(
-                            value = enteredPassword,
-                            onValueChange = { enteredPassword = it },
-                            label = { Text("Password") },
-                            singleLine = true,
-                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { viewModel.setRestoreError("Restore Cancelled") }) {
-                                Text("Cancel")
-                            }
-                            Button(onClick = {
-                                if (enteredPassword.isNotBlank()) {
-                                    viewModel.resumeRestoreWithPassword(reqState.entry, reqState.isDryRun, enteredPassword.toCharArray())
-                                }
-                            }) {
-                                Text("Unlock & Continue")
-                            }
-                        }
-                    }
-
-                    is com.example.smsbackuprestore.ui.viewmodel.RestoreState.Parsing -> {
-                        val parsingState = restoreState as com.example.smsbackuprestore.ui.viewmodel.RestoreState.Parsing
-                        CircularProgressIndicator()
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text("Parsing XML: ${parsingState.smsCount} SMS, ${parsingState.mmsCount} MMS")
-                    }
-                    is com.example.smsbackuprestore.ui.viewmodel.RestoreState.Success -> {
-                        val successState = restoreState as com.example.smsbackuprestore.ui.viewmodel.RestoreState.Success
-                        Icon(imageVector = Icons.Default.Check, contentDescription = "Success", modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text("Dry Run Complete!", style = MaterialTheme.typography.titleLarge)
-                        Text("Successfully parsed ${successState.result.parsedSms} SMS and ${successState.result.parsedMms} MMS messages.")
-                        Text("0 messages were actually written to your device.", color = MaterialTheme.colorScheme.secondary)
-                    }
-                    is com.example.smsbackuprestore.ui.viewmodel.RestoreState.SuccessReal -> {
-                        val successState = restoreState as com.example.smsbackuprestore.ui.viewmodel.RestoreState.SuccessReal
-                        Icon(imageVector = Icons.Default.Check, contentDescription = "Success", modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text("Restore Complete!", style = MaterialTheme.typography.titleLarge)
-                        Text("Parsed: ${successState.result.parsedSms} SMS")
-Text("Inserted: ${successState.result.insertedSms} SMS", color = androidx.compose.ui.graphics.Color(0xFF4CAF50))
-Text("Skipped (Duplicates): ${successState.result.skippedSms} SMS")
-if (successState.result.errorSms > 0) {
-Text("Errors: ${successState.result.errorSms} SMS", color = androidx.compose.material3.MaterialTheme.colorScheme.error)
-Text("Last Error: ${successState.result.lastError}", color = androidx.compose.material3.MaterialTheme.colorScheme.error, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
-}
-                        
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(onClick = {
-                            val intent = android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
-                            context.startActivity(intent)
-                        }) {
-                            Text("Restore Original Default SMS App")
-                        }
-                    }
-                    is com.example.smsbackuprestore.ui.viewmodel.RestoreState.Error -> {
-                        val msg = (restoreState as com.example.smsbackuprestore.ui.viewmodel.RestoreState.Error).message
-                        Text(msg, color = MaterialTheme.colorScheme.error)
-                    }
-                    is com.example.smsbackuprestore.ui.viewmodel.RestoreState.Options -> {
-                        val manifest = (restoreState as com.example.smsbackuprestore.ui.viewmodel.RestoreState.Options).manifest
-                        
-                        var selectedEntry by remember { mutableStateOf<com.example.smsbackuprestore.data.model.BackupEntry?>(null) }
-                        
-                        val roleManager = context.getSystemService(android.content.Context.ROLE_SERVICE) as? android.app.role.RoleManager
-                        val defaultSmsLauncher = rememberLauncherForActivityResult(
-                            contract = ActivityResultContracts.StartActivityForResult()
-                        ) { result ->
-                            if (result.resultCode == android.app.Activity.RESULT_OK) {
-                                selectedEntry?.let { viewModel.startRealRestore(it) }
-                            } else {
-                                viewModel.setRestoreError("Permission to become Default SMS App was denied.")
-                            }
-                        }
-
-                        if (selectedEntry != null) {
-                            AlertDialog(
-                                onDismissRequest = { selectedEntry = null },
-                                title = { Text("Choose Restore Mode") },
-                                text = { Text("Dry-Run will safely test the backup archive without modifying your device.\n\nReal Restore will securely request to become your Default SMS App, restore the messages, and hand control back to your original messenger.") },
-                                confirmButton = {
-                                    Button(onClick = {
-                                        val entry = selectedEntry!!
-                                        selectedEntry = null
-                                        
-                                        // Check if we are already default
-                                        if (roleManager?.isRoleHeld(android.app.role.RoleManager.ROLE_SMS) == true) {
-                                            viewModel.startRealRestore(entry)
-                                        } else {
-                                            // Request role
-                                            val intent = roleManager?.createRequestRoleIntent(android.app.role.RoleManager.ROLE_SMS)
-                                            if (intent != null) {
-                                                defaultSmsLauncher.launch(intent)
-                                            } else {
-                                                viewModel.setRestoreError("RoleManager is unavailable on this device.")
-                                            }
-                                        }
-                                    }) {
-                                        Text("Real Restore")
-                                    }
-                                },
-                                dismissButton = {
-                                    OutlinedButton(onClick = {
-                                        val entry = selectedEntry!!
-                                        selectedEntry = null
-                                        viewModel.startRestoreDryRun(entry)
-                                    }) {
-                                        Text("Dry-Run Test")
-                                    }
-                                }
-                            )
-                        }
-
-                        androidx.compose.foundation.lazy.LazyColumn {
-                            items(manifest.entries.size) { index ->
-                                // Reverse order for newest first
-                                val entry = manifest.entries.reversed()[index]
-                                val dateStr = java.text.SimpleDateFormat("MMM dd, yyyy - hh:mm a", java.util.Locale.getDefault()).format(java.util.Date(entry.date))
-                                
-                                ListItem(
-                                    headlineContent = { Text(dateStr) },
-                                    supportingContent = { Text("${entry.messageCount} messages") },
-                                    modifier = Modifier.clickable {
-                                        selectedEntry = entry
-                                    }
-                                )
-                                HorizontalDivider()
-                            }
-                        }
-                    }
-                    else -> {}
-                }
-                
-                Spacer(modifier = Modifier.height(32.dp))
+                Icon(Icons.Default.Sync, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = when {
+                        isRunning -> "Syncing Delta..."
+                        !hasTelemetryPermissions -> "Grant Read Permissions & Sync"
+                        else -> "Sync Delta Now"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
             }
+
+            val scheduleSummary = if (uiState.config.autoSyncEnabled) {
+                "Background WorkManager: Every ${uiState.config.syncIntervalMinutes}m" +
+                    if (uiState.config.requireUnmeteredWifi) " (Wi-Fi)" else " (Any Network)"
+            } else {
+                "Background WorkManager: Manual only (enable in Settings)"
+            }
+            Text(
+                text = scheduleSummary,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }
 
+@Composable
+private fun StreamHorizonRow(
+    title: String,
+    value: String,
+    detail: String
+) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Text(
+            text = detail,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+private fun formatEpochMs(epochMs: Long): String {
+    if (epochMs <= 0L) return "Not synced"
+    return SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(epochMs))
+}
+
+private fun formatBytes(bytes: Long): String {
+    return when {
+        bytes >= 1024L * 1024L -> String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))
+        bytes >= 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
+        else -> "$bytes B"
+    }
+}

@@ -18,6 +18,7 @@ data class SmsMessage(
 ) : Message()
 
 data class MmsMessage(
+    val mmsId: String = "",
     override val address: String,
     override val date: Long,
     val msgBox: Int, // 1 = Inbox, 2 = Sent

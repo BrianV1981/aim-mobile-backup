@@ -98,8 +98,8 @@ fun BiometricLockScreen(onUnlocked: @Composable () -> Unit) {
             )
 
             val promptInfo = BiometricPrompt.PromptInfo.Builder()
-                .setTitle("Unlock Ad-Free SMS Backup")
-                .setSubtitle("Authenticate to access your private backups")
+                .setTitle("Unlock A.I.M. Mobile Backup")
+                .setSubtitle("Authenticate to access your delta sync telemetry")
                 .setAllowedAuthenticators(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG or androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
                 .build()
 

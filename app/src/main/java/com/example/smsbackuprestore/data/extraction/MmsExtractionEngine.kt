@@ -13,14 +13,25 @@ import kotlinx.coroutines.flow.flowOn
 
 class MmsExtractionEngine(private val contentResolver: ContentResolver) {
 
-    fun getCount(): Int {
+    fun getCount(sinceTimestampSec: Long = 0L): Int {
+        val sql = WatermarkQueryBuilder.buildMmsSelection(Telephony.Mms.DATE, sinceTimestampSec)
         var count = 0
-        val cursor: Cursor? = contentResolver.query(Telephony.Mms.CONTENT_URI, arrayOf(Telephony.Mms._ID), null, null, null)
+        val cursor: Cursor? = contentResolver.query(
+            Telephony.Mms.CONTENT_URI,
+            arrayOf(Telephony.Mms._ID),
+            sql.selection,
+            sql.selectionArgs,
+            null
+        )
         cursor?.use { count = it.count }
         return count
     }
 
-    fun extractMms(): Flow<MmsMessage> = flow {
+    /**
+     * Streams MMS messages newer than [sinceTimestampSec] using a dual-scale SQLite predicate
+     * to handle both AOSP seconds (10-digit) and vendor millisecond (13-digit) rows.
+     */
+    fun extractMms(sinceTimestampSec: Long = 0L): Flow<MmsMessage> = flow {
         val projection = arrayOf(
             Telephony.Mms._ID,
             Telephony.Mms.DATE,
@@ -31,58 +42,56 @@ class MmsExtractionEngine(private val contentResolver: ContentResolver) {
             Telephony.Mms.SUBSCRIPTION_ID
         )
 
+        val sql = WatermarkQueryBuilder.buildMmsSelection(Telephony.Mms.DATE, sinceTimestampSec)
+
         val cursor: Cursor? = contentResolver.query(
             Telephony.Mms.CONTENT_URI,
             projection,
-            null,
-            null,
-            "${Telephony.Mms.DATE} DESC"
+            sql.selection,
+            sql.selectionArgs,
+            "${Telephony.Mms.DATE} ASC"
         )
 
         cursor?.use { c ->
             val idIdx = c.getColumnIndexOrThrow(Telephony.Mms._ID)
             val dateIdx = c.getColumnIndexOrThrow(Telephony.Mms.DATE)
-            val dateSentIdx = c.getColumnIndexOrThrow(Telephony.Mms.DATE_SENT)
+            val dateSentIdx = c.getColumnIndex(Telephony.Mms.DATE_SENT)
             val msgBoxIdx = c.getColumnIndexOrThrow(Telephony.Mms.MESSAGE_BOX)
             val readIdx = c.getColumnIndexOrThrow(Telephony.Mms.READ)
-            val lockedIdx = c.getColumnIndexOrThrow(Telephony.Mms.LOCKED)
-            val subIdIdx = c.getColumnIndexOrThrow(Telephony.Mms.SUBSCRIPTION_ID)
+            val lockedIdx = c.getColumnIndex(Telephony.Mms.LOCKED)
+            val subIdIdx = c.getColumnIndex(Telephony.Mms.SUBSCRIPTION_ID)
 
             while (c.moveToNext()) {
                 val mmsId = c.getString(idIdx)
-                val date = c.getLong(dateIdx)
-                // MMS dates are sometimes in seconds rather than milliseconds. We must standardize to ms.
-                val normalizedDate = if (date < 10000000000L) date * 1000L else date
-                
-                val dateSent = c.getLong(dateSentIdx)
-                val normalizedDateSent = if (dateSent > 0 && dateSent < 10000000000L) dateSent * 1000L else dateSent
-                
+                val rawDate = c.getLong(dateIdx)
+                val normalizedDateMs = WatermarkQueryBuilder.normalizeMmsDateToMs(rawDate)
+
+                val rawDateSent = if (dateSentIdx != -1) c.getLong(dateSentIdx) else 0L
+                val normalizedDateSentMs = WatermarkQueryBuilder.normalizeMmsDateToMs(rawDateSent)
+
                 val msgBox = c.getInt(msgBoxIdx)
                 val read = c.getInt(readIdx)
-                val locked = c.getInt(lockedIdx)
-                val subId = c.getInt(subIdIdx)
+                val locked = if (lockedIdx != -1) c.getInt(lockedIdx) else 0
+                val subId = if (subIdIdx != -1) c.getInt(subIdIdx) else -1
 
-                // 1. Get Address
                 val address = getMmsAddress(mmsId)
-
-                // 2. Get Parts
                 val parts = getMmsParts(mmsId)
-                
-                // 3. Extract text body if any part is text/plain
                 val textBody = parts.firstOrNull { it.contentType == "text/plain" }?.text
 
-                val message = MmsMessage(
-                    address = address,
-                    date = normalizedDate,
-                    msgBox = msgBox,
-                    read = read,
-                    dateSent = normalizedDateSent,
-                    locked = locked,
-                    subscriptionId = subId,
-                    textBody = textBody,
-                    parts = parts
+                emit(
+                    MmsMessage(
+                        mmsId = mmsId,
+                        address = address,
+                        date = normalizedDateMs,
+                        msgBox = msgBox,
+                        read = read,
+                        dateSent = normalizedDateSentMs,
+                        locked = locked,
+                        subscriptionId = subId,
+                        textBody = textBody,
+                        parts = parts
+                    )
                 )
-                emit(message)
             }
         }
     }.flowOn(Dispatchers.IO)
@@ -94,19 +103,15 @@ class MmsExtractionEngine(private val contentResolver: ContentResolver) {
 
         contentResolver.query(uri, projection, null, null, null)?.use { c ->
             val addrIdx = c.getColumnIndexOrThrow("address")
-            val typeIdx = c.getColumnIndexOrThrow("type")
-            
             val addresses = mutableListOf<String>()
             while (c.moveToNext()) {
                 val addr = c.getString(addrIdx)
-                val type = c.getInt(typeIdx)
-                // Type 137 is FROM, Type 151 is TO. We generally just want to collect all non-insert-address
-                if (addr != "insert-address-token") {
+                if (!addr.isNullOrBlank() && addr != "insert-address-token") {
                     addresses.add(addr)
                 }
             }
             if (addresses.isNotEmpty()) {
-                address = addresses.joinToString("~")
+                address = addresses.distinct().joinToString("~")
             }
         }
         return address
@@ -122,24 +127,26 @@ class MmsExtractionEngine(private val contentResolver: ContentResolver) {
             val partIdIdx = c.getColumnIndexOrThrow("_id")
             val ctIdx = c.getColumnIndexOrThrow("ct")
             val nameIdx = c.getColumnIndex("name")
+            val clIdx = c.getColumnIndex("cl")
             val textIdx = c.getColumnIndex("text")
-            
+
             while (c.moveToNext()) {
                 val partId = c.getString(partIdIdx)
                 val contentType = c.getString(ctIdx) ?: ""
-                val name = if (nameIdx != -1) c.getString(nameIdx) else null
+                val rawName = if (nameIdx != -1) c.getString(nameIdx) else null
+                val contentLoc = if (clIdx != -1) c.getString(clIdx) else null
+                val name = rawName?.takeIf { it.isNotBlank() && it != "null" }
+                    ?: contentLoc?.takeIf { it.isNotBlank() && it != "null" }
                 var text: String? = null
-                
+
                 if (contentType == "text/plain") {
                     text = if (textIdx != -1) c.getString(textIdx) else null
                     if (text == null) {
-                        // Sometimes the text is stored in the part file itself, need to read it
                         text = readTextPart(partId)
                     }
                 }
-                
+
                 val dataUri = "content://mms/part/$partId"
-                
                 parts.add(
                     MmsPart(
                         partId = partId,
@@ -160,7 +167,7 @@ class MmsExtractionEngine(private val contentResolver: ContentResolver) {
             contentResolver.openInputStream(partUri)?.use { inputStream ->
                 inputStream.bufferedReader().use { it.readText() }
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
     }
