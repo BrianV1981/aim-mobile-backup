@@ -37,6 +37,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +47,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.smsbackuprestore.data.extraction.TalkerAcrDiffPlanner
 import com.example.smsbackuprestore.data.extraction.TalkerAcrSyncEngine
 import com.example.smsbackuprestore.data.model.DeltaSyncConfig
@@ -67,6 +71,17 @@ fun SettingsScreen(
     var showToken by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var storageStatus by remember { mutableStateOf(talkerEngine.inspectStorageStatus(config.talkerSafTreeUri)) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, config.talkerSafTreeUri) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                storageStatus = talkerEngine.inspectStorageStatus(config.talkerSafTreeUri)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     fun persistConfig(updated: DeltaSyncConfig, rescheduleWorker: Boolean = false) {
         config = updated
