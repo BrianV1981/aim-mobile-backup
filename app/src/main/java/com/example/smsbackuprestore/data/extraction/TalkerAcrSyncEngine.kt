@@ -42,8 +42,8 @@ class TalkerAcrSyncEngine(private val context: Context) {
         }
     }
 
-    fun getDefaultTalkerDir(): File {
-        return File(Environment.getExternalStorageDirectory(), DEFAULT_TALKER_SUBPATH)
+    fun getDefaultTalkerDirs(): List<File> {
+        return resolveDefaultTalkerDirs(Environment.getExternalStorageDirectory())
     }
 
     fun inspectStorageStatus(safTreeUriString: String?): TalkerStorageStatus {
@@ -60,12 +60,15 @@ class TalkerAcrSyncEngine(private val context: Context) {
         }
 
         if (hasAllFilesAccess()) {
-            val dir = getDefaultTalkerDir()
-            val exists = dir.exists() && dir.isDirectory
+            val existingDirs = getDefaultTalkerDirs()
             return TalkerStorageStatus(
                 mode = TalkerStorageMode.ALL_FILES_FAST_PATH,
-                resolvedPathLabel = if (exists) dir.absolutePath else "${dir.absolutePath} (not found yet)",
-                isAccessible = exists
+                resolvedPathLabel = if (existingDirs.isNotEmpty()) {
+                    existingDirs.joinToString(" + ") { it.absolutePath }
+                } else {
+                    "Documents/TalkerACR/All or TalkerACR/All (not found yet)"
+                },
+                isAccessible = existingDirs.isNotEmpty()
             )
         }
 
@@ -80,7 +83,7 @@ class TalkerAcrSyncEngine(private val context: Context) {
         return if (!safTreeUriString.isNullOrBlank()) {
             discoverViaSafDocumentsContract(Uri.parse(safTreeUriString))
         } else if (hasAllFilesAccess()) {
-            discoverViaNativeFileApi(getDefaultTalkerDir())
+            discoverAcrossNativeDirs(getDefaultTalkerDirs())
         } else {
             emptyList()
         }
@@ -131,47 +134,10 @@ class TalkerAcrSyncEngine(private val context: Context) {
     }
 
     /**
-     * Primary Fast Path: scans /storage/emulated/0/TalkerACR/All and .props/ via native java.io.File.
+     * Primary Fast Path: scans Documents/TalkerACR/All and TalkerACR/All (plus .props) via native java.io.File.
      */
-    internal fun discoverViaNativeFileApi(talkerDir: File): List<DiscoveredAudioFile> {
-        if (!talkerDir.exists() || !talkerDir.isDirectory) return emptyList()
-
-        val propsDir = File(talkerDir, ".props")
-        val sidecarMap = hashMapOf<String, File>()
-        if (propsDir.exists() && propsDir.isDirectory) {
-            propsDir.listFiles()?.forEach { propFile ->
-                if (propFile.isFile && propFile.name.endsWith(".json", ignoreCase = true)) {
-                    sidecarMap[propFile.name] = propFile
-                }
-            }
-        }
-
-        val results = mutableListOf<DiscoveredAudioFile>()
-        talkerDir.listFiles()?.forEach { file ->
-            if (!file.isFile) return@forEach
-            val fileName = file.name
-            if (!TalkerAcrDiffPlanner.isSupportedAudioFileName(fileName)) return@forEach
-
-            val safeName = DeltaXmlSerializer.sanitizePathSegment(fileName)
-            val stem = fileName.substringBeforeLast('.')
-            val matchedSidecar = sidecarMap["$fileName.json"] ?: sidecarMap["$stem.json"]
-            val safeSidecarName = matchedSidecar?.let { DeltaXmlSerializer.sanitizePathSegment(it.name) }
-
-            results.add(
-                DiscoveredAudioFile(
-                    fileName = fileName,
-                    relativePath = "$ZIP_AUDIO_PREFIX/$safeName",
-                    sizeBytes = file.length(),
-                    lastModifiedMs = file.lastModified(),
-                    sourceRef = file.absolutePath,
-                    sidecarRelativePath = safeSidecarName?.let { "$ZIP_AUDIO_PREFIX/.props/$it" },
-                    sidecarSizeBytes = matchedSidecar?.length() ?: 0L,
-                    sidecarSourceRef = matchedSidecar?.absolutePath
-                )
-            )
-        }
-        return results
-    }
+    internal fun discoverViaNativeFileApi(talkerDir: File): List<DiscoveredAudioFile> =
+        discoverNativeDirStatic(talkerDir)
 
     /**
      * Optional Custom Override: direct DocumentsContract cursor queries (fast over 15k+ files;
@@ -284,6 +250,67 @@ class TalkerAcrSyncEngine(private val context: Context) {
 
     companion object {
         const val DEFAULT_TALKER_SUBPATH = "TalkerACR/All"
+        const val DOCUMENTS_TALKER_SUBPATH = "Documents/TalkerACR/All"
+        val DEFAULT_TALKER_SUBPATHS = listOf(DOCUMENTS_TALKER_SUBPATH, DEFAULT_TALKER_SUBPATH)
         const val ZIP_AUDIO_PREFIX = "audio/TalkerACR/All"
+
+        fun resolveDefaultTalkerDirs(externalStorageRoot: File): List<File> {
+            return DEFAULT_TALKER_SUBPATHS
+                .map { File(externalStorageRoot, it) }
+                .filter { it.exists() && it.isDirectory }
+        }
+
+        fun discoverAcrossNativeDirs(dirs: List<File>): List<DiscoveredAudioFile> {
+            val byRelativePath = LinkedHashMap<String, DiscoveredAudioFile>()
+            for (dir in dirs) {
+                for (item in discoverNativeDirStatic(dir)) {
+                    val existing = byRelativePath[item.relativePath]
+                    if (existing == null || item.lastModifiedMs > existing.lastModifiedMs) {
+                        byRelativePath[item.relativePath] = item
+                    }
+                }
+            }
+            return byRelativePath.values.toList()
+        }
+
+        internal fun discoverNativeDirStatic(talkerDir: File): List<DiscoveredAudioFile> {
+            if (!talkerDir.exists() || !talkerDir.isDirectory) return emptyList()
+
+            val propsDir = File(talkerDir, ".props")
+            val sidecarMap = hashMapOf<String, File>()
+            if (propsDir.exists() && propsDir.isDirectory) {
+                propsDir.listFiles()?.forEach { propFile ->
+                    if (propFile.isFile && propFile.name.endsWith(".json", ignoreCase = true)) {
+                        sidecarMap[propFile.name] = propFile
+                    }
+                }
+            }
+
+            val results = mutableListOf<DiscoveredAudioFile>()
+            talkerDir.listFiles()?.forEach { file ->
+                if (!file.isFile) return@forEach
+                val fileName = file.name
+                if (!TalkerAcrDiffPlanner.isSupportedAudioFileName(fileName)) return@forEach
+
+                val safeName = DeltaXmlSerializer.sanitizePathSegment(fileName)
+                val stem = fileName.substringBeforeLast('.')
+                val matchedSidecar = sidecarMap["$fileName.json"] ?: sidecarMap["$stem.json"]
+                val safeSidecarName = matchedSidecar?.let { DeltaXmlSerializer.sanitizePathSegment(it.name) }
+
+                results.add(
+                    DiscoveredAudioFile(
+                        fileName = fileName,
+                        relativePath = "$ZIP_AUDIO_PREFIX/$safeName",
+                        sizeBytes = file.length(),
+                        lastModifiedMs = file.lastModified(),
+                        sourceRef = file.absolutePath,
+                        sidecarRelativePath = safeSidecarName?.let { "$ZIP_AUDIO_PREFIX/.props/$it" },
+                        sidecarSizeBytes = matchedSidecar?.length() ?: 0L,
+                        sidecarSourceRef = matchedSidecar?.absolutePath
+                    )
+                )
+            }
+            return results
+        }
     }
 }

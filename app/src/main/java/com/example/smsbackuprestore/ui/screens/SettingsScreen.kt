@@ -1182,7 +1182,7 @@ fun SettingsScreen(
                             AimGlassCard {
                                 SettingsToggleRow(
                                     title = "Include TalkerACR Audio (.amr + .props)",
-                                    subtitle = "Strictly read-only scan of /storage/emulated/0/TalkerACR/All or custom SAF folder.",
+                                    subtitle = "Strictly read-only auto-scan of Documents/TalkerACR/All and TalkerACR/All (or custom SAF folder).",
                                     checked = config.includeTalkerAudio,
                                     switchColors = switchColors,
                                     onCheckedChange = { persistConfig(config.copy(includeTalkerAudio = it)) }
@@ -1970,7 +1970,7 @@ fun SettingsScreen(
                                         }
                                 ) {
                                     Text(
-                                        text = "A.I.M. Mobile Backup v0.5.2 · MIT License",
+                                        text = "A.I.M. Mobile Backup v0.5.3 · MIT License",
                                         fontFamily = InterFontFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.sp,
