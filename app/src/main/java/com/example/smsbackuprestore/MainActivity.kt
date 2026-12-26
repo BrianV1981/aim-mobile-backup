@@ -1,63 +1,78 @@
 package com.example.smsbackuprestore
 
-import android.os.Bundle
-import android.content.ContextWrapper
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.ui.unit.dp
-import android.util.Log
-import androidx.fragment.app.FragmentActivity
-import androidx.compose.runtime.*
-import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
-import androidx.core.content.ContextCompat
 import android.content.Context
-import androidx.compose.material3.Text
-import androidx.compose.material3.Button
-import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.Alignment
+import android.content.ContextWrapper
+import android.os.Bundle
+import android.util.Log
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import com.example.smsbackuprestore.data.state.DiagnosticLog
+import com.example.smsbackuprestore.data.state.SyncConfigStore
 import com.example.smsbackuprestore.ui.theme.AdFreeSmsBackupTheme
+import com.example.smsbackuprestore.ui.theme.AimUiTheme
+import java.io.File
 
 class MainActivity : FragmentActivity() {
-  override fun onCreate(savedInstanceState: Bundle?) {
-    super.onCreate(savedInstanceState)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
 
-    com.example.smsbackuprestore.data.state.DiagnosticLog.installCrashHandler(
-        java.io.File(filesDir, com.example.smsbackuprestore.data.state.SyncConfigStore.STATE_DIR_NAME)
-    )
+        DiagnosticLog.installCrashHandler(File(filesDir, SyncConfigStore.STATE_DIR_NAME))
 
-    enableEdgeToEdge()
-    setContent {
+        enableEdgeToEdge()
+        setContent {
+            val configStore = remember { SyncConfigStore(this) }
+            val initialConfig = remember { configStore.loadConfig() }
+            var currentTheme by remember { mutableStateOf(AimUiTheme.fromKey(initialConfig.uiTheme)) }
 
-      val prefs = getSharedPreferences("sms_prefs", Context.MODE_PRIVATE)
-      val requiresBiometric = prefs.getBoolean("biometric_enabled", false)
-      
-      AdFreeSmsBackupTheme { 
-          Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { 
-              if (requiresBiometric) {
-                  BiometricLockScreen(
-                      onUnlocked = { MainNavigation() }
-                  )
-              } else {
-                  MainNavigation() 
-              }
-          } 
-      }
-
+            AdFreeSmsBackupTheme(aimTheme = currentTheme) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    if (initialConfig.biometricEnabled) {
+                        BiometricLockScreen(
+                            onUnlocked = {
+                                MainNavigation(
+                                    currentTheme = currentTheme,
+                                    onThemeChanged = { currentTheme = it }
+                                )
+                            }
+                        )
+                    } else {
+                        MainNavigation(
+                            currentTheme = currentTheme,
+                            onThemeChanged = { currentTheme = it }
+                        )
+                    }
+                }
+            }
+        }
     }
-  }
 }
-
-
-
 
 fun Context.findFragmentActivity(): FragmentActivity? = when (this) {
     is FragmentActivity -> this
@@ -67,7 +82,7 @@ fun Context.findFragmentActivity(): FragmentActivity? = when (this) {
 
 @Composable
 fun BiometricLockScreen(onUnlocked: @Composable () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val activity = context.findFragmentActivity()
     var isUnlocked by remember { mutableStateOf(false) }
     var hasError by remember { mutableStateOf(false) }
@@ -77,7 +92,7 @@ fun BiometricLockScreen(onUnlocked: @Composable () -> Unit) {
         if (activity != null) {
             val executor = ContextCompat.getMainExecutor(context)
             val biometricPrompt = BiometricPrompt(
-                activity, 
+                activity,
                 executor,
                 object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
@@ -96,7 +111,6 @@ fun BiometricLockScreen(onUnlocked: @Composable () -> Unit) {
                         super.onAuthenticationFailed()
                         hasError = true
                         errorMessage = "Authentication failed. Try again."
-                        Log.e("Biometric", "Auth Failed")
                     }
                 }
             )
@@ -104,7 +118,10 @@ fun BiometricLockScreen(onUnlocked: @Composable () -> Unit) {
             val promptInfo = BiometricPrompt.PromptInfo.Builder()
                 .setTitle("Unlock A.I.M. Mobile Backup")
                 .setSubtitle("Authenticate to access your delta sync telemetry")
-                .setAllowedAuthenticators(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG or androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                .setAllowedAuthenticators(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                )
                 .build()
 
             biometricPrompt.authenticate(promptInfo)
@@ -126,9 +143,9 @@ fun BiometricLockScreen(onUnlocked: @Composable () -> Unit) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(errorMessage, color = MaterialTheme.colorScheme.error)
                     Spacer(modifier = Modifier.height(16.dp))
-                    Button(onClick = { 
+                    Button(onClick = {
                         hasError = false
-                        authenticate() 
+                        authenticate()
                     }) {
                         Text("Tap to Unlock")
                     }

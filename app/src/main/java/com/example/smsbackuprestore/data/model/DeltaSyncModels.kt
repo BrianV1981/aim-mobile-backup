@@ -32,7 +32,9 @@ data class DeltaSyncConfig(
     val requireUnmeteredWifi: Boolean = true,
     val requireBatteryNotLow: Boolean = true,
     val requireCharging: Boolean = false,
-    val biometricEnabled: Boolean = false
+    val biometricEnabled: Boolean = false,
+    val uiTheme: String = "emerald",
+    val manualDefaultSmsForRcs: Boolean = false
 ) {
     fun validationErrors(): List<String> {
         val errors = mutableListOf<String>()

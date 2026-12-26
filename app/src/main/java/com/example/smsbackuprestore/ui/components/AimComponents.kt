@@ -1,0 +1,270 @@
+package com.example.smsbackuprestore.ui.components
+
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.smsbackuprestore.ui.theme.AimUiTheme
+import com.example.smsbackuprestore.ui.theme.InterFontFamily
+import com.example.smsbackuprestore.ui.theme.JetBrainsMonoFamily
+import com.example.smsbackuprestore.ui.theme.LocalAimTokens
+
+/**
+ * Hairline-bordered Spotlight card inspired by aim-connect V4 Emerald Matrix.
+ */
+@Composable
+fun AimGlassCard(
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
+    accentBorder: Color? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val tokens = LocalAimTokens.current
+    val bgColor = if (highlighted) tokens.cardActive else tokens.card
+    val borderColor = accentBorder ?: if (highlighted) tokens.accent.copy(alpha = 0.45f) else tokens.borderHairline
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            content = content
+        )
+    }
+}
+
+/**
+ * Pulsing LED status dot matching aim-connect's .status-indicator.connected / .reconnecting / .disconnected.
+ */
+@Composable
+fun AimStatusDot(
+    color: Color,
+    pulsing: Boolean = false,
+    sizeDp: Int = 8
+) {
+    val alpha = if (pulsing) {
+        val transition = rememberInfiniteTransition(label = "ledPulse")
+        val animated by transition.animateFloat(
+            initialValue = 0.4f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "ledAlpha"
+        )
+        animated
+    } else {
+        1.0f
+    }
+
+    Box(contentAlignment = Alignment.Center) {
+        if (pulsing) {
+            Box(
+                modifier = Modifier
+                    .size((sizeDp + 6).dp)
+                    .alpha(alpha * 0.35f)
+                    .clip(CircleShape)
+                    .background(color)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(sizeDp.dp)
+                .alpha(alpha)
+                .clip(CircleShape)
+                .background(color)
+        )
+    }
+}
+
+@Composable
+fun AimMonospacePill(
+    text: String,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    leadingDot: Boolean = false,
+    pulsing: Boolean = false
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(accentColor.copy(alpha = 0.14f))
+            .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (leadingDot) {
+            AimStatusDot(color = accentColor, pulsing = pulsing, sizeDp = 7)
+        }
+        Text(
+            text = text,
+            fontFamily = JetBrainsMonoFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 11.sp,
+            color = accentColor
+        )
+    }
+}
+
+@Composable
+fun AimSectionLabel(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalAimTokens.current
+    Text(
+        text = text.uppercase(),
+        fontFamily = JetBrainsMonoFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 11.sp,
+        letterSpacing = 1.1.sp,
+        color = tokens.accent,
+        modifier = modifier
+    )
+}
+
+/**
+ * 2x2 visual theme swatch grid modeled directly on aim-connect's .theme-swatch-grid.
+ */
+@Composable
+fun AimThemeSwatchGrid(
+    selectedTheme: AimUiTheme,
+    onSelect: (AimUiTheme) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val themes = AimUiTheme.entries
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (rowIdx in themes.indices step 2) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ThemeSwatchCard(
+                    theme = themes[rowIdx],
+                    selected = themes[rowIdx] == selectedTheme,
+                    onClick = { onSelect(themes[rowIdx]) },
+                    modifier = Modifier.weight(1f)
+                )
+                if (rowIdx + 1 < themes.size) {
+                    ThemeSwatchCard(
+                        theme = themes[rowIdx + 1],
+                        selected = themes[rowIdx + 1] == selectedTheme,
+                        onClick = { onSelect(themes[rowIdx + 1]) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeSwatchCard(
+    theme: AimUiTheme,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalAimTokens.current
+    val borderColor = if (selected) tokens.accent else tokens.borderHairline
+    val cardBg = if (selected) tokens.cardActive else tokens.input
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(cardBg)
+            .border(if (selected) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(theme.swatchBg)
+                    .border(1.dp, tokens.borderStrong, CircleShape)
+            )
+            Box(
+                modifier = Modifier
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(theme.swatchAccent)
+            )
+            Box(
+                modifier = Modifier
+                    .size(12.dp)
+                    .clip(CircleShape)
+                    .background(theme.swatchSecondary)
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            if (selected) {
+                Text(
+                    text = "ACTIVE",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.sp,
+                    color = tokens.accent
+                )
+            }
+        }
+        Column {
+            Text(
+                text = theme.label,
+                fontFamily = InterFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                color = tokens.textPrimary
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = theme.subtitle,
+                fontFamily = JetBrainsMonoFamily,
+                fontSize = 10.sp,
+                color = tokens.textMuted
+            )
+        }
+    }
+}

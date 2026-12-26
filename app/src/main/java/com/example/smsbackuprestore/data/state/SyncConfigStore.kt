@@ -34,7 +34,9 @@ class SyncConfigStore(private val context: Context) {
             requireUnmeteredWifi = prefs.getBoolean(KEY_REQUIRE_WIFI, true),
             requireBatteryNotLow = prefs.getBoolean(KEY_REQUIRE_BATTERY_NOT_LOW, true),
             requireCharging = prefs.getBoolean(KEY_REQUIRE_CHARGING, false),
-            biometricEnabled = prefs.getBoolean(KEY_BIOMETRIC_ENABLED, false)
+            biometricEnabled = prefs.getBoolean(KEY_BIOMETRIC_ENABLED, false),
+            uiTheme = prefs.getString(KEY_UI_THEME, "emerald") ?: "emerald",
+            manualDefaultSmsForRcs = prefs.getBoolean(KEY_MANUAL_DEFAULT_SMS_RCS, false)
         )
     }
 
@@ -57,6 +59,8 @@ class SyncConfigStore(private val context: Context) {
             .putBoolean(KEY_REQUIRE_BATTERY_NOT_LOW, config.requireBatteryNotLow)
             .putBoolean(KEY_REQUIRE_CHARGING, config.requireCharging)
             .putBoolean(KEY_BIOMETRIC_ENABLED, config.biometricEnabled)
+            .putString(KEY_UI_THEME, config.uiTheme)
+            .putBoolean(KEY_MANUAL_DEFAULT_SMS_RCS, config.manualDefaultSmsForRcs)
             .apply()
     }
 
@@ -86,5 +90,7 @@ class SyncConfigStore(private val context: Context) {
         private const val KEY_REQUIRE_BATTERY_NOT_LOW = "auto_backup_battery_not_low"
         private const val KEY_REQUIRE_CHARGING = "auto_backup_charging"
         private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
+        private const val KEY_UI_THEME = "aim_ui_theme"
+        private const val KEY_MANUAL_DEFAULT_SMS_RCS = "manual_default_sms_for_rcs"
     }
 }

@@ -65,7 +65,9 @@ object DiagnosticLog {
     ): String {
         val sb = StringBuilder()
         sb.appendLine("=== A.I.M. Mobile Backup Diagnostic Report ===")
-        sb.appendLine("App Version: 0.1.4")
+        sb.appendLine("App Version: 0.2.0")
+        sb.appendLine("UI Theme: ${config.uiTheme}")
+        sb.appendLine("Manual Default SMS for RCS: ${config.manualDefaultSmsForRcs}")
         sb.appendLine("Generated: ${timestampUtc()}")
         sb.appendLine("Server URL: ${config.serverUrl.ifBlank { "<empty>" }}")
         sb.appendLine("Device ID: ${config.deviceId.ifBlank { "<empty>" }}")

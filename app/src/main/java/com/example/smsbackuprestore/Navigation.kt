@@ -6,11 +6,15 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.smsbackuprestore.ui.screens.DashboardScreen
 import com.example.smsbackuprestore.ui.screens.SettingsScreen
+import com.example.smsbackuprestore.ui.theme.AimUiTheme
 
 @Composable
-fun MainNavigation() {
+fun MainNavigation(
+    currentTheme: AimUiTheme,
+    onThemeChanged: (AimUiTheme) -> Unit
+) {
     val navController = rememberNavController()
-    
+
     NavHost(navController = navController, startDestination = "dashboard") {
         composable("dashboard") {
             DashboardScreen(
@@ -19,6 +23,8 @@ fun MainNavigation() {
         }
         composable("settings") {
             SettingsScreen(
+                currentTheme = currentTheme,
+                onThemeChanged = onThemeChanged,
                 onNavigateBack = { navController.popBackStack() }
             )
         }
