@@ -15,6 +15,7 @@ import com.example.smsbackuprestore.data.extraction.ExtractionRepository
 import com.example.smsbackuprestore.data.extraction.MmsExtractionEngine
 import com.example.smsbackuprestore.data.extraction.SmsExtractionEngine
 import com.example.smsbackuprestore.data.extraction.TalkerAcrSyncEngine
+import com.example.smsbackuprestore.data.model.SyncTrigger
 import com.example.smsbackuprestore.data.state.SyncConfigStore
 import com.example.smsbackuprestore.data.sync.AimCalendarSyncEngine
 import com.example.smsbackuprestore.data.sync.DeltaSyncCoordinator
@@ -34,10 +35,7 @@ class BackupWorker(
     override suspend fun doWork(): Result {
         val configStore = SyncConfigStore(appContext)
         val config = configStore.loadConfig()
-        if (!config.isReadyForSync) {
-            Log.w(TAG, "Skipping background delta sync: ${config.validationErrors().joinToString()}")
-            return Result.failure()
-        }
+        val historyStore = configStore.createSyncHistoryStore()
 
         val hasSmsPerm = ContextCompat.checkSelfPermission(
             appContext, Manifest.permission.READ_SMS
@@ -57,7 +55,8 @@ class BackupWorker(
         val coordinator = DeltaSyncCoordinator(
             watermarkStore = configStore.createWatermarkStore(),
             bundleBuilder = DeltaBundleBuilder(),
-            syncEngine = AimCalendarSyncEngine()
+            syncEngine = AimCalendarSyncEngine(),
+            historyStore = historyStore
         )
 
         val stagingDir = File(appContext.cacheDir, "aim_delta_staging")
@@ -75,15 +74,18 @@ class BackupWorker(
                 }
             },
             planAudioBatch = { cfg, manifest -> talkerEngine.planAudioBatch(cfg, manifest) },
-            maxBatchesPerRun = 5
+            maxBatchesPerRun = 5,
+            trigger = SyncTrigger.SCHEDULED
         )
 
         return when (outcome) {
             is DeltaSyncRunOutcome.UpToDate -> {
+                SyncNotificationHelper.cancelFailureNotification(appContext)
                 Log.i(TAG, "Delta sync complete: already up to date.")
                 Result.success()
             }
             is DeltaSyncRunOutcome.Synced -> {
+                SyncNotificationHelper.cancelFailureNotification(appContext)
                 Log.i(
                     TAG,
                     "Delta sync ACK verified: batches=${outcome.batchesSent}, bundle=${outcome.lastReceipt.bundleId}, remainingAudio=${outcome.remainingAudioFiles}"
@@ -91,6 +93,12 @@ class BackupWorker(
                 Result.success()
             }
             is DeltaSyncRunOutcome.Failed -> {
+                SyncNotificationHelper.notifyBackgroundFailure(
+                    context = appContext,
+                    deviceId = config.deviceId,
+                    reason = outcome.reason,
+                    retryable = outcome.retryable
+                )
                 Log.w(TAG, "Delta sync failed (retryable=${outcome.retryable}): ${outcome.reason}")
                 if (outcome.retryable) Result.retry() else Result.failure()
             }

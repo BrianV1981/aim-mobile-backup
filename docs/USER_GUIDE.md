@@ -1,0 +1,84 @@
+# A.I.M. Mobile Backup — Sovereign User Guide (`v0.3.0`)
+
+**A.I.M. Mobile Backup** (`com.aim.mobilebackup`) is a 100% read-only, sideloaded Android 14/15 incremental delta shipper for [`aim-calendar`](https://github.com/BrianV1981/aim-calendar). It streams **SMS**, **raw binary MMS media**, **Call Logs**, and **TalkerACR call recordings** (`*.amr` + `.props/*.json`) in small verified ZIP bundles without Google Play Services, cloud OAuth bloat, or ever modifying or deleting handset data.
+
+---
+
+## 1. Quick Start & Device Isolation (`X-AIM-Device-ID`)
+
+Every upload carries an explicit `X-AIM-Device-ID` header so multiple phones never collide inside `aim-calendar/conversations/delta_inbox/<device_id>/`:
+
+- **Testing / Development:** Use `dev-phone` (cyan badge) so test pushes stay completely isolated from production Daily Notes and LanceDB tables.
+- **Production Handset:** Use `prod-primary` (emerald badge) once validated.
+- **Auth Token:** Enter your `aim-calendar` receiver M2M secret. Both `Authorization: Bearer <token>` and `Aim-Connect-Webhook-Secret: <token>` are transmitted over every request.
+
+---
+
+## 2. Transport Setup: Home LAN, Tailscale & Cloudflare Tunnel
+
+### Option A — Home Wi-Fi LAN (`http://192.168.x.x:8765`)
+Fastest option for large initial catch-ups (1 GB+ MMS media or TalkerACR audio).
+- Set **Receiver Base URL** to your host LAN IP, e.g. `http://192.168.4.20:8765`.
+- **Windows 11 + WSL2 Mirrored Networking Note:** Windows Defender / Hyper-V Firewall blocks inbound LAN port `8765` by default until explicitly opened in an **elevated PowerShell** window:
+  ```powershell
+  New-NetFirewallRule -DisplayName "AIMDeltaReceiver8765" -Direction Inbound -LocalPort 8765 -Protocol TCP -Action Allow -Profile Any
+  ```
+
+### Option B — Tailscale Mesh VPN (`http://100.x.y.z:8765`)
+Works transparently from anywhere over cellular or remote Wi-Fi with zero open router ports.
+- Set **Receiver Base URL** to your receiver's Tailscale IP (`http://100.x.y.z:8765`).
+- In **Settings → Schedule**, turn **OFF** *Require Unmetered Wi-Fi* if you want scheduled syncs to run over cellular Tailscale.
+
+### Option C — Cloudflare Tunnel (`https://backup.yourdomain.com`)
+Ideal if you expose `aim-receiver` over HTTPS via `cloudflared` without running Tailscale on the phone.
+- **CRITICAL (`100 MB` Cloudflare Edge Limit):** Cloudflare Free and Pro plans reject HTTP request bodies larger than **`100 MB`** with **`HTTP 413 Payload Too Large`**.
+- **Recommended Cloudflare Settings (`Settings → Streams`):**
+  - **Max MMS Media per Delta ZIP:** Set to **`40 MB`** (leaves safe headroom for XML + ZIP headers).
+  - **Max Audio Batch Size per ZIP:** Set to **`25 MB`** or **`50 MB`** (never `100 MB`).
+- Because A.I.M. Mobile Backup uses Two-Phase SHA-256 ACK, any `HTTP 413` leaves watermarks completely untouched so you can lower the batch cap and retry with zero data loss.
+
+---
+
+## 3. Unlocking Restricted Android-to-Android RCS Chats
+
+Standard SMS, MMS, and Call Logs always sync with `READ_SMS` and `READ_CALL_LOG`. However, Android 14/15 marks encrypted 1-on-1 Google Messages RCS chats as **Restricted**, hiding them from non-default SMS apps unless unlocked via one of two options:
+
+### Option A — Temporary Default SMS Switch (No PC Needed)
+- Enable **Option A · Temporary Default SMS Switch** in **Settings → Streams**.
+- When you tap **Sync Delta Now**, Android prompts to temporarily set A.I.M. Mobile Backup as the Default SMS app for that manual run.
+- Immediately after syncing, tap the amber banner on the Dashboard to restore **Google Messages** as default.
+
+### Option B — One-Time ADB Unlock (Recommended for Background Sync)
+Run once from a PC over USB or Wireless Debugging:
+```bash
+adb shell appops set com.aim.mobilebackup READ_RESTRICTED_MESSAGES allow
+```
+- Google Messages stays your Default SMS app permanently and RCS remains enabled.
+- Both manual and scheduled `WorkManager` background syncs capture encrypted 1-on-1 RCS chats silently.
+
+---
+
+## 4. TalkerACR Call Recordings & Baseline Cutoffs
+
+- **All Files Access (Recommended Fast Path):** Grant **All Files** in **Settings → Streams** to scan `/storage/emulated/0/TalkerACR/All` (including `.amr` audio and `.props/*.json` metadata sidecars) at native speed.
+- **SAF Folder Fallback:** If you prefer Scoped Storage or store recordings in a custom directory, tap **SAF Folder** to grant read-only access to a single directory tree.
+- **Baseline Cutoff Dates (`YYYY-MM-DD`):**
+  - **Messages Cutoff:** Prevents re-uploading years of old SMS/MMS already archived elsewhere on first sync.
+  - **Audio Cutoff:** Critical when migrating a device with `15,000+` historical TalkerACR `.amr` recordings already diarized on `aim-calendar`. Set this to the day before your gap (e.g. `2026-11-09`) so only un-synced recordings ship.
+
+---
+
+## 5. Background Reliability (Samsung One UI & Android 14/15)
+
+Samsung One UI's **Deep Sleep** and Android Doze mode can silently defer or stall periodic `WorkManager` jobs:
+1. Open **Settings → Schedule → Background Reliability Guardrails**.
+2. Tap **Disable Battery Optimization** (1-tap system prompt) until the badge reads **`EXEMPT`**.
+3. On Android 13+, tap **Enable Failure Alerts** (`POST_NOTIFICATIONS`) so A.I.M. Mobile Backup notifies you **only when a scheduled background sync fails** (e.g. receiver offline, `HTTP 401`, `HTTP 413`, or `HTTP 500`). Alerts automatically clear on the next successful sync.
+
+---
+
+## 6. Two-Phase SHA-256 ACK & Sync History Ledger
+
+- **Zero-Deletion Handset Policy:** Handset SMS, MMS, Call Logs, and TalkerACR files are never edited or deleted. Temporary staging ZIPs inside `cacheDir/aim_delta_staging/` are deleted immediately after every upload attempt.
+- **Zero-Byte Idle Steady-State:** When no items are newer than committed watermarks, `0` bytes are transmitted and `0` files are created on the receiver.
+- **Audit Trail:** Open **Sync History** (clock icon in the Dashboard top bar or **Settings → System**) to inspect the last 200 manual and scheduled runs, including exact byte counts, duration, 4-stream deltas, verified `SHA-256` prefixes, and full error diagnostics.

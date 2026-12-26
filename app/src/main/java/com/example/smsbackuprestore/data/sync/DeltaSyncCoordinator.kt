@@ -12,11 +12,20 @@ import com.example.smsbackuprestore.data.model.DeltaCounts
 import com.example.smsbackuprestore.data.model.DeltaSyncConfig
 import com.example.smsbackuprestore.data.model.MmsMessage
 import com.example.smsbackuprestore.data.model.SmsMessage
+import com.example.smsbackuprestore.data.model.SyncHistoryEntry
+import com.example.smsbackuprestore.data.model.SyncOutcomeStatus
+import com.example.smsbackuprestore.data.model.SyncTrigger
 import com.example.smsbackuprestore.data.model.SyncedAudioManifest
+import com.example.smsbackuprestore.data.state.SyncHistoryStore
 import com.example.smsbackuprestore.data.state.WatermarkStore
 import kotlinx.coroutines.flow.Flow
 import java.io.File
 import java.io.InputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
 
 sealed class DeltaSyncRunOutcome {
     object UpToDate : DeltaSyncRunOutcome()
@@ -46,7 +55,8 @@ sealed class DeltaSyncRunOutcome {
 class DeltaSyncCoordinator(
     private val watermarkStore: WatermarkStore,
     private val bundleBuilder: DeltaBundleBuilder,
-    private val syncEngine: AimCalendarSyncEngine
+    private val syncEngine: AimCalendarSyncEngine,
+    private val historyStore: SyncHistoryStore? = null
 ) {
     suspend fun runDeltaSync(
         config: DeltaSyncConfig,
@@ -57,12 +67,22 @@ class DeltaSyncCoordinator(
         openMmsPartStream: (dataUri: String) -> InputStream?,
         planAudioBatch: (DeltaSyncConfig, SyncedAudioManifest) -> Pair<AudioBatchPlan, List<AudioPayloadItem>>,
         maxBatchesPerRun: Int = 5,
+        trigger: SyncTrigger = SyncTrigger.MANUAL,
         onStageUpdate: (stage: String, detail: String) -> Unit = { _, _ -> }
     ): DeltaSyncRunOutcome {
+        val startedAtMs = System.currentTimeMillis()
         val errors = config.validationErrors()
         if (errors.isNotEmpty()) {
+            val reason = errors.joinToString("; ")
+            recordHistory(
+                startedAtMs = startedAtMs,
+                trigger = trigger,
+                deviceId = config.deviceId.trim().ifBlank { "unset" },
+                outcome = SyncOutcomeStatus.FAILED,
+                errorMessage = reason
+            )
             return DeltaSyncRunOutcome.Failed(
-                reason = errors.joinToString("; "),
+                reason = reason,
                 retryable = false
             )
         }
@@ -161,8 +181,21 @@ class DeltaSyncCoordinator(
                             acknowledgedAtIso = ready.createdAtIso
                         )
                         if (!committed) {
+                            val reason = "Local watermark commit rejected invalid ACK receipt"
+                            recordHistory(
+                                startedAtMs = startedAtMs,
+                                trigger = trigger,
+                                deviceId = config.deviceId.trim(),
+                                outcome = SyncOutcomeStatus.FAILED,
+                                batchesSent = batchesCommitted,
+                                bundleId = lastReceipt?.bundleId,
+                                sha256 = lastReceipt?.sha256,
+                                bytesSent = totalBytesSent,
+                                counts = DeltaCounts(totalSms, totalMms, totalMedia, totalCalls, totalAudio),
+                                errorMessage = reason
+                            )
                             return DeltaSyncRunOutcome.Failed(
-                                reason = "Local watermark commit rejected invalid ACK receipt",
+                                reason = reason,
                                 retryable = true,
                                 batchesCommittedBeforeFailure = batchesCommitted
                             )
@@ -179,6 +212,18 @@ class DeltaSyncCoordinator(
                     }
 
                     is DeltaUploadResult.Rejected -> {
+                        recordHistory(
+                            startedAtMs = startedAtMs,
+                            trigger = trigger,
+                            deviceId = config.deviceId.trim(),
+                            outcome = SyncOutcomeStatus.FAILED,
+                            batchesSent = batchesCommitted,
+                            bundleId = lastReceipt?.bundleId,
+                            sha256 = lastReceipt?.sha256,
+                            bytesSent = totalBytesSent,
+                            counts = DeltaCounts(totalSms, totalMms, totalMedia, totalCalls, totalAudio),
+                            errorMessage = uploadResult.reason
+                        )
                         return DeltaSyncRunOutcome.Failed(
                             reason = uploadResult.reason,
                             retryable = uploadResult.retryable,
@@ -203,21 +248,77 @@ class DeltaSyncCoordinator(
                 "Sync",
                 "Up to date (0 new items past watermarks — 0 bytes sent)"
             )
+            recordHistory(
+                startedAtMs = startedAtMs,
+                trigger = trigger,
+                deviceId = config.deviceId.trim(),
+                outcome = SyncOutcomeStatus.UP_TO_DATE
+            )
             return DeltaSyncRunOutcome.UpToDate
         }
+
+        val counts = DeltaCounts(
+            sms = totalSms,
+            mms = totalMms,
+            media = totalMedia,
+            calls = totalCalls,
+            audio = totalAudio
+        )
+        recordHistory(
+            startedAtMs = startedAtMs,
+            trigger = trigger,
+            deviceId = config.deviceId.trim(),
+            outcome = SyncOutcomeStatus.SYNCED,
+            batchesSent = batchesCommitted,
+            bundleId = finalReceipt.bundleId,
+            sha256 = finalReceipt.sha256,
+            bytesSent = totalBytesSent,
+            counts = counts
+        )
         return DeltaSyncRunOutcome.Synced(
             batchesSent = batchesCommitted,
             lastReceipt = finalReceipt,
-            totalCounts = DeltaCounts(
-                sms = totalSms,
-                mms = totalMms,
-                media = totalMedia,
-                calls = totalCalls,
-                audio = totalAudio
-            ),
+            totalCounts = counts,
             totalBytesSent = totalBytesSent,
             remainingAudioFiles = remainingAudio,
             hasMoreMms = hasMoreMms
+        )
+    }
+
+    private fun recordHistory(
+        startedAtMs: Long,
+        trigger: SyncTrigger,
+        deviceId: String,
+        outcome: SyncOutcomeStatus,
+        batchesSent: Int = 0,
+        bundleId: String? = null,
+        sha256: String? = null,
+        bytesSent: Long = 0L,
+        counts: DeltaCounts = DeltaCounts(),
+        errorMessage: String? = null
+    ) {
+        val store = historyStore ?: return
+        val finishedAtMs = System.currentTimeMillis()
+        val durationMs = (finishedAtMs - startedAtMs).coerceAtLeast(0L)
+        val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.format(Date(finishedAtMs))
+        store.append(
+            SyncHistoryEntry(
+                id = "${finishedAtMs}_${UUID.randomUUID().toString().take(8)}",
+                timestampMs = finishedAtMs,
+                timestampIso = iso,
+                trigger = trigger,
+                deviceId = deviceId,
+                outcome = outcome,
+                batchesSent = batchesSent,
+                bundleId = bundleId,
+                sha256 = sha256,
+                bytesSent = bytesSent,
+                durationMs = durationMs,
+                counts = counts,
+                errorMessage = errorMessage
+            )
         )
     }
 }

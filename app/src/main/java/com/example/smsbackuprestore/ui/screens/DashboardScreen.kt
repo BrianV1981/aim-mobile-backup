@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -92,6 +93,7 @@ import java.util.Locale
 @Composable
 fun DashboardScreen(
     onNavigateToSettings: () -> Unit,
+    onNavigateToHistory: () -> Unit,
     viewModel: BackupViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -182,7 +184,7 @@ fun DashboardScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "4-STREAM DELTA SHIPPER · v0.2.1",
+                                text = "4-STREAM DELTA SHIPPER · v0.3.0",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
                                 letterSpacing = 0.7.sp,
@@ -193,6 +195,9 @@ fun DashboardScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = onNavigateToHistory) {
+                            Icon(imageVector = Icons.Default.History, contentDescription = "Sync History")
+                        }
                         IconButton(onClick = {
                             refreshLocalGuards()
                             viewModel.refreshTelemetry()
@@ -717,6 +722,33 @@ fun DashboardScreen(
                                 }
                             }
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onNavigateToHistory,
+                        border = BorderStroke(1.dp, tokens.borderStrong),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.History,
+                            contentDescription = null,
+                            tint = tokens.accentSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (uiState.historyCount > 0) {
+                                "Sync History Ledger (${uiState.historyCount})"
+                            } else {
+                                "Sync History Ledger"
+                            },
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = tokens.textPrimary
+                        )
                     }
                 }
 

@@ -366,4 +366,97 @@ class DeltaSyncCoordinatorAndWatermarkStoreTest {
         assertEquals("Zero HTTP requests should be sent when nothing is newer than watermarks", 0, server.requestCount)
         assertEquals("Staging dir must be completely clean", 0, stagingDir.listFiles()?.size ?: 0)
     }
+
+    @Test
+    fun coordinator_recordsSyncedUpToDateAndFailedRunsInHistoryStore() = runTest {
+        val stateDir = tempFolder.newFolder("state_history_coord")
+        val stagingDir = tempFolder.newFolder("staging_history_coord")
+        val watermarkStore = WatermarkStore(stateDir)
+        val historyStore = com.example.smsbackuprestore.data.state.SyncHistoryStore(stateDir)
+        val coordinator = DeltaSyncCoordinator(
+            watermarkStore = watermarkStore,
+            bundleBuilder = DeltaBundleBuilder(),
+            syncEngine = AimCalendarSyncEngine(),
+            historyStore = historyStore
+        )
+
+        val config = DeltaSyncConfig(
+            serverUrl = server.url("/").toString(),
+            authToken = "valid-token",
+            deviceId = "dev-phone"
+        )
+
+        // 1. UpToDate (Scheduled)
+        val upToDate = coordinator.runDeltaSync(
+            config = config,
+            stagingDir = stagingDir,
+            extractSms = { emptyFlow() },
+            extractMms = { emptyFlow() },
+            extractCalls = { emptyFlow() },
+            openMmsPartStream = { null },
+            planAudioBatch = { _, manifest -> TalkerAcrDiffPlanner.planNextBatch(emptyList(), manifest) to emptyList() },
+            trigger = com.example.smsbackuprestore.data.model.SyncTrigger.SCHEDULED
+        )
+        assertTrue(upToDate is DeltaSyncRunOutcome.UpToDate)
+
+        // 2. Synced (Manual)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val bundleId = request.getHeader("X-AIM-Bundle-ID") ?: ""
+                val deviceId = request.getHeader("X-AIM-Device-ID") ?: ""
+                val bodyBytes = request.body.readByteArray()
+                val actualSha = MessageDigest.getInstance("SHA-256")
+                    .digest(bodyBytes)
+                    .joinToString("") { "%02x".format(it) }
+                return MockResponse().setResponseCode(200).setBody(
+                    """{"status":"accepted","bundle_id":"$bundleId","device_id":"$deviceId","sha256":"$actualSha","bytes_received":${bodyBytes.size},"duplicate":false,"received_at":"2026-12-26T12:15:00Z"}"""
+                )
+            }
+        }
+        val synced = coordinator.runDeltaSync(
+            config = config,
+            stagingDir = stagingDir,
+            extractSms = { flowOf(SmsMessage("+1555", 1_766_750_500_000L, 1, "hello", 1, 0L, 0)) },
+            extractMms = { emptyFlow() },
+            extractCalls = { emptyFlow() },
+            openMmsPartStream = { null },
+            planAudioBatch = { _, manifest -> TalkerAcrDiffPlanner.planNextBatch(emptyList(), manifest) to emptyList() },
+            trigger = com.example.smsbackuprestore.data.model.SyncTrigger.MANUAL
+        )
+        assertTrue(synced is DeltaSyncRunOutcome.Synced)
+
+        // 3. Failed (Scheduled HTTP 413)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                MockResponse().setResponseCode(413).setBody("Payload Too Large")
+        }
+        val failed = coordinator.runDeltaSync(
+            config = config,
+            stagingDir = stagingDir,
+            extractSms = { flowOf(SmsMessage("+1555", 1_766_750_900_000L, 1, "newer", 1, 0L, 0)) },
+            extractMms = { emptyFlow() },
+            extractCalls = { emptyFlow() },
+            openMmsPartStream = { null },
+            planAudioBatch = { _, manifest -> TalkerAcrDiffPlanner.planNextBatch(emptyList(), manifest) to emptyList() },
+            trigger = com.example.smsbackuprestore.data.model.SyncTrigger.SCHEDULED
+        )
+        assertTrue(failed is DeltaSyncRunOutcome.Failed)
+
+        val history = historyStore.readEntries()
+        assertEquals(3, history.size)
+        // Newest first: Failed -> Synced -> UpToDate
+        assertEquals(com.example.smsbackuprestore.data.model.SyncOutcomeStatus.FAILED, history[0].outcome)
+        assertEquals(com.example.smsbackuprestore.data.model.SyncTrigger.SCHEDULED, history[0].trigger)
+        assertTrue(history[0].errorMessage?.contains("413") == true)
+
+        assertEquals(com.example.smsbackuprestore.data.model.SyncOutcomeStatus.SYNCED, history[1].outcome)
+        assertEquals(com.example.smsbackuprestore.data.model.SyncTrigger.MANUAL, history[1].trigger)
+        assertEquals(1, history[1].counts.sms)
+        assertTrue(history[1].bytesSent > 0L)
+        assertEquals(64, history[1].sha256?.length)
+
+        assertEquals(com.example.smsbackuprestore.data.model.SyncOutcomeStatus.UP_TO_DATE, history[2].outcome)
+        assertEquals(com.example.smsbackuprestore.data.model.SyncTrigger.SCHEDULED, history[2].trigger)
+        assertEquals(0L, history[2].bytesSent)
+    }
 }

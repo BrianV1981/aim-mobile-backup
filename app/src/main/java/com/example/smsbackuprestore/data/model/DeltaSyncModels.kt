@@ -145,3 +145,39 @@ data class DeltaAckReceipt(
     val duplicate: Boolean = false,
     @SerialName("received_at") val receivedAt: String = ""
 )
+
+@Serializable
+enum class SyncTrigger {
+    @SerialName("manual") MANUAL,
+    @SerialName("scheduled") SCHEDULED
+}
+
+@Serializable
+enum class SyncOutcomeStatus {
+    @SerialName("synced") SYNCED,
+    @SerialName("up_to_date") UP_TO_DATE,
+    @SerialName("failed") FAILED
+}
+
+@Serializable
+data class SyncHistoryEntry(
+    val id: String,
+    @SerialName("timestamp_ms") val timestampMs: Long,
+    @SerialName("timestamp_iso") val timestampIso: String,
+    val trigger: SyncTrigger,
+    @SerialName("device_id") val deviceId: String,
+    val outcome: SyncOutcomeStatus,
+    @SerialName("batches_sent") val batchesSent: Int = 0,
+    @SerialName("bundle_id") val bundleId: String? = null,
+    val sha256: String? = null,
+    @SerialName("bytes_sent") val bytesSent: Long = 0L,
+    @SerialName("duration_ms") val durationMs: Long = 0L,
+    val counts: DeltaCounts = DeltaCounts(),
+    @SerialName("error_message") val errorMessage: String? = null
+)
+
+@Serializable
+data class SyncHistoryLedger(
+    @SerialName("schema_version") val schemaVersion: String = "1.0",
+    val entries: List<SyncHistoryEntry> = emptyList()
+)

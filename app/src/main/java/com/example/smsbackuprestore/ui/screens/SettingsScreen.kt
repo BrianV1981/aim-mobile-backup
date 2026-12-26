@@ -1,5 +1,6 @@
 package com.example.smsbackuprestore.ui.screens
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -30,8 +31,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -80,6 +85,7 @@ import com.example.smsbackuprestore.data.state.DiagnosticLog
 import com.example.smsbackuprestore.data.state.SyncConfigStore
 import com.example.smsbackuprestore.rcs.RcsRoleHelper
 import com.example.smsbackuprestore.ui.components.AimGlassCard
+import com.example.smsbackuprestore.ui.components.AimInfoBubble
 import com.example.smsbackuprestore.ui.components.AimMonospacePill
 import com.example.smsbackuprestore.ui.components.AimSectionLabel
 import com.example.smsbackuprestore.ui.components.AimThemeSwatchGrid
@@ -88,6 +94,8 @@ import com.example.smsbackuprestore.ui.theme.AimUiTheme
 import com.example.smsbackuprestore.ui.theme.InterFontFamily
 import com.example.smsbackuprestore.ui.theme.JetBrainsMonoFamily
 import com.example.smsbackuprestore.ui.theme.LocalAimTokens
+import com.example.smsbackuprestore.worker.BatteryOptimizationHelper
+import com.example.smsbackuprestore.worker.SyncNotificationHelper
 import com.example.smsbackuprestore.worker.WorkManagerHelper
 
 private enum class SettingsTab(val label: String) {
@@ -102,7 +110,9 @@ private enum class SettingsTab(val label: String) {
 fun SettingsScreen(
     currentTheme: AimUiTheme,
     onThemeChanged: (AimUiTheme) -> Unit,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onNavigateToHistory: () -> Unit,
+    onNavigateToGuide: () -> Unit
 ) {
     val context = LocalContext.current
     val tokens = LocalAimTokens.current
@@ -115,16 +125,39 @@ fun SettingsScreen(
     var showToken by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var storageStatus by remember { mutableStateOf(talkerEngine.inspectStorageStatus(config.talkerSafTreeUri)) }
+    var isBatteryExempt by remember { mutableStateOf(BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)) }
+    var hasNotificationPermission by remember { mutableStateOf(SyncNotificationHelper.hasNotificationPermission(context)) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, config.talkerSafTreeUri) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 storageStatus = talkerEngine.inspectStorageStatus(config.talkerSafTreeUri)
+                isBatteryExempt = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
+                hasNotificationPermission = SyncNotificationHelper.hasNotificationPermission(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotificationPermission = granted || SyncNotificationHelper.hasNotificationPermission(context)
+        if (!hasNotificationPermission) {
+            Toast.makeText(
+                context,
+                "Enable Notifications in Android App Settings to receive failure alerts",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    val batteryExemptionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        isBatteryExempt = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
     }
 
     fun persistConfig(updated: DeltaSyncConfig, rescheduleWorker: Boolean = false) {
@@ -282,13 +315,26 @@ fun SettingsScreen(
                         SettingsTab.RECEIVER -> {
                             AimSectionLabel("Sovereign Receiver · aim-calendar v1")
                             AimGlassCard {
-                                Text(
-                                    text = "Direct LAN / Tailscale Delta Pipe",
-                                    fontFamily = InterFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp,
-                                    color = tokens.textPrimary
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "LAN / Tailscale / Cloudflare Pipe",
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp,
+                                        color = tokens.textPrimary,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    AimInfoBubble(
+                                        title = "Receiver URL & Cloudflare 100 MB Cap",
+                                        body = "Point this to your Home Wi-Fi LAN IP (http://192.168.x.x:8765), Tailscale IP (http://100.x.y.z:8765), or HTTPS Cloudflare Tunnel.\n\nCloudflare Free/Pro caps uploads at 100 MB (HTTP 413), so set Max MMS Media to 40 MB and Max Audio Batch to 25-50 MB in the Streams tab when using Cloudflare."
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = "Streams tiny binary delta ZIPs directly to POST /api/v1/delta with two-phase SHA-256 receipts. Transmits both Authorization: Bearer and Aim-Connect-Webhook-Secret headers alongside X-AIM-Device-ID isolation.",
@@ -329,6 +375,24 @@ fun SettingsScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "Device Isolation Slug",
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 12.sp,
+                                        color = tokens.textSecondary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    AimInfoBubble(
+                                        title = "Device Isolation (X-AIM-Device-ID)",
+                                        body = "Routes every delta bundle into conversations/delta_inbox/<device_id>/ on aim-calendar. Always use a staging slug like dev-phone during testing so production Daily Notes and LanceDB tables stay untouched."
+                                    )
+                                }
                                 OutlinedTextField(
                                     value = config.deviceId,
                                     onValueChange = { persistConfig(config.copy(deviceId = it), rescheduleWorker = true) },
@@ -383,6 +447,10 @@ fun SettingsScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                    AimInfoBubble(
+                                        title = "Why Restricted RCS Needs Unlocking",
+                                        body = "Android 14/15 hides encrypted 1-on-1 Google Messages RCS rows from non-default SMS apps. Use Option A for manual no-PC switching or Option B (1-time ADB appops) for silent background RCS sync."
+                                    )
                                     AimMonospacePill(
                                         text = if (config.manualDefaultSmsForRcs) "MANUAL ON" else "STANDARD",
                                         accentColor = if (config.manualDefaultSmsForRcs) tokens.accent else tokens.textMuted
@@ -495,6 +563,23 @@ fun SettingsScreen(
                                     onCheckedChange = { persistConfig(config.copy(includeMmsMedia = it)) }
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Messages & Calls Baseline Cutoff",
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 12.sp,
+                                        color = tokens.textSecondary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    AimInfoBubble(
+                                        title = "Messages & Calls Cutoff Date",
+                                        body = "Skips SMS, MMS, and Call Logs older than YYYY-MM-DD on your first sync. Useful when closing a recent gap without re-uploading years of archived history."
+                                    )
+                                }
                                 OutlinedTextField(
                                     value = config.telemetryBaselineCutoffDate,
                                     onValueChange = { persistConfig(config.copy(telemetryBaselineCutoffDate = it)) },
@@ -517,13 +602,23 @@ fun SettingsScreen(
                                 )
                                 if (config.includeMmsMedia) {
                                     Spacer(modifier = Modifier.height(8.dp))
-                                    Text(
-                                        text = "Max MMS Media per Delta ZIP",
-                                        fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 12.sp,
-                                        color = tokens.textSecondary
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Max MMS Media per Delta ZIP",
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 12.sp,
+                                            color = tokens.textSecondary,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        AimInfoBubble(
+                                            title = "MMS Media Chunk Cap",
+                                            body = "Splits large MMS photo/video histories across sequential SHA-256 ACKed bundles. Use 40 MB behind Cloudflare Tunnel (100 MB edge limit) or 80-120 MB on direct Home LAN / Tailscale."
+                                        )
+                                    }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         listOf(40L, 80L, 120L).forEach { mb ->
                                             val bytes = mb * 1024L * 1024L
@@ -630,6 +725,23 @@ fun SettingsScreen(
                                         }
                                     }
                                     Spacer(modifier = Modifier.height(10.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Audio Baseline Cutoff",
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 12.sp,
+                                            color = tokens.textSecondary,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        AimInfoBubble(
+                                            title = "TalkerACR Audio Cutoff",
+                                            body = "Prevents flooding the receiver with 15,000+ historical .amr recordings already diarized on aim-calendar. Files are never deleted from your phone."
+                                        )
+                                    }
                                     OutlinedTextField(
                                         value = config.audioBaselineCutoffDate,
                                         onValueChange = { persistConfig(config.copy(audioBaselineCutoffDate = it)) },
@@ -651,13 +763,23 @@ fun SettingsScreen(
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     Spacer(modifier = Modifier.height(8.dp))
-                                    Text(
-                                        text = "Max Audio Batch Size per ZIP",
-                                        fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 12.sp,
-                                        color = tokens.textSecondary
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Max Audio Batch Size per ZIP",
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 12.sp,
+                                            color = tokens.textSecondary,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        AimInfoBubble(
+                                            title = "Audio Batch Cap",
+                                            body = "Bounds each delta ZIP's TalkerACR payload. Choose 25 MB or 50 MB when uploading through Cloudflare Tunnel's 100 MB body limit; 100 MB is safe on direct Home LAN or Tailscale."
+                                        )
+                                    }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         listOf(25L, 50L, 100L).forEach { mb ->
                                             val bytes = mb * 1024L * 1024L
@@ -716,9 +838,11 @@ fun SettingsScreen(
                                     Spacer(modifier = Modifier.height(10.dp))
                                     SettingsToggleRow(
                                         title = "Require Unmetered Wi-Fi",
-                                        subtitle = "Disable to allow Tailscale syncing over cellular.",
+                                        subtitle = "Disable to allow Tailscale or Cloudflare syncing over cellular.",
                                         checked = config.requireUnmeteredWifi,
                                         switchColors = switchColors,
+                                        infoTitle = "Unmetered Wi-Fi Constraint",
+                                        infoBody = "When enabled, WorkManager waits for Wi-Fi before uploading. Turn this OFF if you want automatic hourly deltas over cellular via Tailscale or Cloudflare Tunnel.",
                                         onCheckedChange = {
                                             persistConfig(config.copy(requireUnmeteredWifi = it), rescheduleWorker = true)
                                         }
@@ -745,10 +869,219 @@ fun SettingsScreen(
                                     )
                                 }
                             }
+
+                            AimSectionLabel("Background Reliability Guardrails")
+                            AimGlassCard(
+                                accentBorder = if (!isBatteryExempt) tokens.statusWarning.copy(alpha = 0.45f) else null
+                            ) {
+                                // 1-Tap Samsung / Android Battery Optimization Check
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.BatteryChargingFull,
+                                            contentDescription = null,
+                                            tint = if (isBatteryExempt) tokens.statusOnline else tokens.statusWarning,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "Battery Optimization",
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            color = tokens.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    AimInfoBubble(
+                                        title = "Samsung One UI & Android Doze",
+                                        body = "Samsung One UI Deep Sleep can silently freeze WorkManager background syncs. Granting Unrestricted battery exemption keeps scheduled deltas running reliably with 0-byte idle overhead."
+                                    )
+                                    AimMonospacePill(
+                                        text = if (isBatteryExempt) "EXEMPT" else "OPTIMIZED",
+                                        accentColor = if (isBatteryExempt) tokens.statusOnline else tokens.statusWarning
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = if (isBatteryExempt) {
+                                        "Unrestricted background execution is active. Samsung Deep Sleep will not stall scheduled syncs."
+                                    } else {
+                                        "Android battery optimization is active and may defer scheduled WorkManager syncs on Samsung One UI."
+                                    },
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 12.sp,
+                                    color = tokens.textSecondary
+                                )
+                                if (!isBatteryExempt) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Button(
+                                        onClick = {
+                                            try {
+                                                batteryExemptionLauncher.launch(
+                                                    BatteryOptimizationHelper.createRequestExemptionIntent(context)
+                                                )
+                                            } catch (e: Exception) {
+                                                DiagnosticLog.recordError("Settings", "Direct battery exemption intent failed", e)
+                                                try {
+                                                    batteryExemptionLauncher.launch(
+                                                        BatteryOptimizationHelper.createBatterySettingsFallbackIntent()
+                                                    )
+                                                } catch (e2: Exception) {
+                                                    DiagnosticLog.recordError("Settings", "Fallback battery settings failed", e2)
+                                                    Toast.makeText(
+                                                        context,
+                                                        "Open Android Settings -> Apps -> A.I.M. Mobile Backup -> Battery -> Unrestricted",
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                                }
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = tokens.accent,
+                                            contentColor = tokens.accentFg
+                                        ),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "Disable Battery Optimization (1-Tap)",
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(12.dp))
+                                HorizontalDivider(color = tokens.borderHairline)
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                // Failure Alert Notification Permission
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.NotificationsActive,
+                                            contentDescription = null,
+                                            tint = if (hasNotificationPermission) tokens.statusOnline else tokens.statusWarning,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "Failure Alert Notifications",
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            color = tokens.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    AimInfoBubble(
+                                        title = "Silent-Success Failure Alerts",
+                                        body = "A.I.M. Mobile Backup never spams success notifications. It posts a local alert ONLY when a scheduled background sync fails (such as offline receiver or HTTP 401/413/500) and clears it once a sync succeeds."
+                                    )
+                                    AimMonospacePill(
+                                        text = if (hasNotificationPermission) "READY" else "MUTED",
+                                        accentColor = if (hasNotificationPermission) tokens.statusOnline else tokens.statusWarning
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = if (hasNotificationPermission) {
+                                        "Alerts will fire only if a scheduled WorkManager sync fails and auto-clear on recovery."
+                                    } else {
+                                        "Grant notification access so silent background failures (offline host, HTTP 401/413/500) alert you immediately."
+                                    },
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 12.sp,
+                                    color = tokens.textSecondary
+                                )
+                                if (!hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    OutlinedButton(
+                                        onClick = {
+                                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        },
+                                        border = BorderStroke(1.dp, tokens.borderStrong),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "Enable Failure Alert Notifications",
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 12.sp,
+                                            color = tokens.textPrimary
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         SettingsTab.SYSTEM -> {
-                            // 1. Appearance — 4-Theme Swatch Grid from aim-connect V4
+                            // 1. Sovereign User Guide & Audit Ledger
+                            AimSectionLabel("Handbook & Audit Ledger")
+                            AimGlassCard {
+                                OutlinedButton(
+                                    onClick = onNavigateToGuide,
+                                    border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.55f)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                                        contentDescription = null,
+                                        tint = tokens.accent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Open Sovereign User Guide (Offline)",
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = tokens.textPrimary
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                OutlinedButton(
+                                    onClick = onNavigateToHistory,
+                                    border = BorderStroke(1.dp, tokens.borderStrong),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.History,
+                                        contentDescription = null,
+                                        tint = tokens.accentSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Open Sync History Ledger",
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = tokens.textPrimary
+                                    )
+                                }
+                            }
+
+                            // 2. Appearance — 4-Theme Swatch Grid from aim-connect V4
                             AimSectionLabel("Appearance · aim-connect V4 Themes")
                             AimGlassCard {
                                 AimThemeSwatchGrid(
@@ -840,7 +1173,7 @@ fun SettingsScreen(
                                         }
                                 ) {
                                     Text(
-                                        text = "A.I.M. Mobile Backup v0.2.1 · MIT License",
+                                        text = "A.I.M. Mobile Backup v0.3.0 · MIT License",
                                         fontFamily = InterFontFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.sp,
@@ -910,6 +1243,8 @@ private fun SettingsToggleRow(
     checked: Boolean,
     switchColors: androidx.compose.material3.SwitchColors,
     enabled: Boolean = true,
+    infoTitle: String? = null,
+    infoBody: String? = null,
     onCheckedChange: (Boolean) -> Unit
 ) {
     val tokens = LocalAimTokens.current
@@ -919,13 +1254,22 @@ private fun SettingsToggleRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(
-                text = title,
-                fontFamily = InterFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
-                color = if (enabled) tokens.textPrimary else tokens.textMuted
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    fontFamily = InterFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    color = if (enabled) tokens.textPrimary else tokens.textMuted,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (infoTitle != null && infoBody != null) {
+                    AimInfoBubble(title = infoTitle, body = infoBody)
+                }
+            }
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,

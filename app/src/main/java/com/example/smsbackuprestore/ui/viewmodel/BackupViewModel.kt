@@ -18,12 +18,14 @@ import com.example.smsbackuprestore.data.extraction.TalkerStorageMode
 import com.example.smsbackuprestore.data.extraction.TalkerStorageStatus
 import com.example.smsbackuprestore.data.model.DeltaCounts
 import com.example.smsbackuprestore.data.model.DeltaSyncConfig
+import com.example.smsbackuprestore.data.model.SyncTrigger
 import com.example.smsbackuprestore.data.model.SyncWatermarks
 import com.example.smsbackuprestore.data.state.SyncConfigStore
 import com.example.smsbackuprestore.data.sync.AimCalendarSyncEngine
 import com.example.smsbackuprestore.data.sync.DeltaSyncCoordinator
 import com.example.smsbackuprestore.data.sync.DeltaSyncRunOutcome
 import com.example.smsbackuprestore.data.sync.HealthCheckResult
+import com.example.smsbackuprestore.worker.SyncNotificationHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -61,6 +63,7 @@ data class DeltaDashboardUiState(
     val watermarks: SyncWatermarks = SyncWatermarks(),
     val syncedAudioCount: Int = 0,
     val pendingAudioCount: Int = 0,
+    val historyCount: Int = 0,
     val talkerStorageStatus: TalkerStorageStatus = TalkerStorageStatus(
         mode = TalkerStorageMode.NOT_GRANTED,
         resolvedPathLabel = "Checking storage access...",
@@ -75,6 +78,7 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
     private val appContext = getApplication<Application>()
     private val configStore = SyncConfigStore(appContext)
     private val watermarkStore = configStore.createWatermarkStore()
+    private val historyStore = configStore.createSyncHistoryStore()
     private val syncEngine = AimCalendarSyncEngine()
     private val talkerEngine = TalkerAcrSyncEngine(appContext)
     private val contentResolver = appContext.contentResolver
@@ -87,7 +91,8 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
     private val coordinator = DeltaSyncCoordinator(
         watermarkStore = watermarkStore,
         bundleBuilder = DeltaBundleBuilder(),
-        syncEngine = syncEngine
+        syncEngine = syncEngine,
+        historyStore = historyStore
     )
 
     private val _uiState = MutableStateFlow(DeltaDashboardUiState())
@@ -114,12 +119,15 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
                 0
             }
 
+            val historyCount = historyStore.readEntries().size
+
             _uiState.update { current ->
                 current.copy(
                     config = config,
                     watermarks = watermarks,
                     syncedAudioCount = syncedAudioManifest.entries.size,
                     pendingAudioCount = pendingAudio,
+                    historyCount = historyCount,
                     talkerStorageStatus = storageStatus
                 )
             }
@@ -203,6 +211,7 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
                     },
                     planAudioBatch = { cfg, manifest -> talkerEngine.planAudioBatch(cfg, manifest) },
                     maxBatchesPerRun = 5,
+                    trigger = SyncTrigger.MANUAL,
                     onStageUpdate = { stage, detail ->
                         _uiState.update { state ->
                             state.copy(syncState = DeltaSyncUiState.Running(stage, detail))
@@ -217,16 +226,22 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             val nextSyncState = when (outcome) {
-                is DeltaSyncRunOutcome.UpToDate -> DeltaSyncUiState.UpToDate
-                is DeltaSyncRunOutcome.Synced -> DeltaSyncUiState.Success(
-                    batchesSent = outcome.batchesSent,
-                    bundleId = outcome.lastReceipt.bundleId,
-                    sha256Short = outcome.lastReceipt.sha256.take(12),
-                    bytesSent = outcome.totalBytesSent,
-                    counts = outcome.totalCounts,
-                    remainingAudioFiles = outcome.remainingAudioFiles,
-                    hasMoreMms = outcome.hasMoreMms
-                )
+                is DeltaSyncRunOutcome.UpToDate -> {
+                    SyncNotificationHelper.cancelFailureNotification(appContext)
+                    DeltaSyncUiState.UpToDate
+                }
+                is DeltaSyncRunOutcome.Synced -> {
+                    SyncNotificationHelper.cancelFailureNotification(appContext)
+                    DeltaSyncUiState.Success(
+                        batchesSent = outcome.batchesSent,
+                        bundleId = outcome.lastReceipt.bundleId,
+                        sha256Short = outcome.lastReceipt.sha256.take(12),
+                        bytesSent = outcome.totalBytesSent,
+                        counts = outcome.totalCounts,
+                        remainingAudioFiles = outcome.remainingAudioFiles,
+                        hasMoreMms = outcome.hasMoreMms
+                    )
+                }
                 is DeltaSyncRunOutcome.Failed -> DeltaSyncUiState.Error(outcome.reason)
             }
 

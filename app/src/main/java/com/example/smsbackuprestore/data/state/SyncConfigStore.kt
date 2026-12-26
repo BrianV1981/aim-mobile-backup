@@ -68,6 +68,10 @@ class SyncConfigStore(private val context: Context) {
         return WatermarkStore(File(context.filesDir, STATE_DIR_NAME))
     }
 
+    fun createSyncHistoryStore(): SyncHistoryStore {
+        return SyncHistoryStore(File(context.filesDir, STATE_DIR_NAME))
+    }
+
     companion object {
         const val PREFS_NAME = "sms_prefs"
         const val STATE_DIR_NAME = "aim_delta_state"
