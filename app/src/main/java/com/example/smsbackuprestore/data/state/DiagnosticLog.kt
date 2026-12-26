@@ -65,7 +65,7 @@ object DiagnosticLog {
     ): String {
         val sb = StringBuilder()
         sb.appendLine("=== A.I.M. Mobile Backup Diagnostic Report ===")
-        sb.appendLine("App Version: 0.5.0")
+        sb.appendLine("App Version: 0.5.1")
         sb.appendLine("Destination Type: ${config.destinationType}")
         sb.appendLine("Active Endpoint: ${config.activeEndpointDisplay().ifBlank { "<empty>" }}")
         sb.appendLine("Failover URL Configured: ${config.secondaryServerUrl.isNotBlank()}")

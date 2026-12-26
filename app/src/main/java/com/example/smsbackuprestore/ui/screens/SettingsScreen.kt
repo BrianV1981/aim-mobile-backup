@@ -1980,7 +1980,7 @@ fun SettingsScreen(
                                         }
                                 ) {
                                     Text(
-                                        text = "A.I.M. Mobile Backup v0.5.0 · MIT License",
+                                        text = "A.I.M. Mobile Backup v0.5.1 · MIT License",
                                         fontFamily = InterFontFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.sp,

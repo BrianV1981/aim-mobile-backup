@@ -186,7 +186,7 @@ fun DashboardScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "4-STREAM DELTA SHIPPER · v0.5.0",
+                                text = "4-STREAM DELTA SHIPPER · v0.5.1",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
                                 letterSpacing = 0.7.sp,
@@ -197,9 +197,6 @@ fun DashboardScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = onNavigateToHistory) {
-                            Icon(imageVector = Icons.Default.History, contentDescription = "Sync History")
-                        }
                         IconButton(onClick = {
                             refreshLocalGuards()
                             viewModel.refreshTelemetry()
