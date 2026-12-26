@@ -18,7 +18,8 @@ import java.util.concurrent.TimeUnit
 sealed class HealthCheckResult {
     data class Online(
         val response: ReceiverHealthResponse,
-        val latencyMs: Long
+        val latencyMs: Long,
+        val endpointLabel: String = ""
     ) : HealthCheckResult()
 
     data class Offline(
@@ -54,7 +55,11 @@ class AimCalendarSyncEngine(
         ignoreUnknownKeys = true
     }
 
-    fun checkHealth(serverUrl: String, authToken: String = ""): HealthCheckResult {
+    fun checkHealth(
+        serverUrl: String,
+        authToken: String = "",
+        extraHeaders: Map<String, String> = emptyMap()
+    ): HealthCheckResult {
         return try {
             val baseUrl = normalizeBaseUrl(serverUrl)
                 ?: return HealthCheckResult.Offline(reason = "Invalid server URL (expected http://<host>:8765)").also {
@@ -82,6 +87,17 @@ class AimCalendarSyncEngine(
                 requestBuilder
                     .header(HEADER_AUTHORIZATION, "Bearer $trimmedToken")
                     .header(HEADER_LEGACY_SECRET, trimmedToken)
+            }
+            for ((k, v) in extraHeaders) {
+                val cleanV = v.trim()
+                if (cleanV.isNotBlank()) {
+                    if (!isValidHeaderValue(cleanV)) {
+                        return HealthCheckResult.Offline(
+                            reason = "Header $k contains invalid characters (newline, space, or non-ASCII)."
+                        )
+                    }
+                    requestBuilder.header(k, cleanV)
+                }
             }
 
             DiagnosticLog.record("Health", "GET $targetUrl")
@@ -131,7 +147,8 @@ class AimCalendarSyncEngine(
         deviceId: String,
         bundleId: String,
         sha256Hex: String,
-        zipFile: File
+        zipFile: File,
+        extraHeaders: Map<String, String> = emptyMap()
     ): DeltaUploadResult {
         return try {
             val baseUrl = normalizeBaseUrl(serverUrl)
@@ -164,13 +181,29 @@ class AimCalendarSyncEngine(
                 return DeltaUploadResult.Rejected(null, "Delta ZIP file not found", retryable = false)
             }
 
-            val request = Request.Builder()
+            val requestBuilder = Request.Builder()
                 .url(targetUrl)
                 .header(HEADER_AUTHORIZATION, "Bearer $trimmedToken")
                 .header(HEADER_LEGACY_SECRET, trimmedToken)
                 .header(HEADER_DEVICE_ID, safeDeviceId)
                 .header(HEADER_BUNDLE_ID, bundleId)
                 .header(HEADER_SHA256, normalizedSha)
+
+            for ((k, v) in extraHeaders) {
+                val cleanV = v.trim()
+                if (cleanV.isNotBlank()) {
+                    if (!isValidHeaderValue(cleanV)) {
+                        return DeltaUploadResult.Rejected(
+                            null,
+                            "Header $k contains invalid characters (newline, space, or non-ASCII).",
+                            retryable = false
+                        )
+                    }
+                    requestBuilder.header(k, cleanV)
+                }
+            }
+
+            val request = requestBuilder
                 .post(zipFile.asRequestBody(ZIP_MEDIA_TYPE))
                 .build()
 

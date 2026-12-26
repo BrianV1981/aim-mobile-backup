@@ -133,22 +133,24 @@ fun UserGuideScreen(
                     )
                 }
 
-                AimSectionLabel("3 · Tailscale & Cloudflare Tunnel (100 MB Cap)")
+                AimSectionLabel("3 · Failover, Cloudflare Zero Trust, WebDAV & S3/R2")
                 AimGlassCard(highlighted = true) {
-                    GuideTitleText("Tailscale Mesh VPN (http://100.x.y.z:8765)")
+                    GuideTitleText("Automatic LAN → Remote Failover")
                     Spacer(modifier = Modifier.height(4.dp))
                     GuideBodyText(
-                        "Works from anywhere without opening home router ports. Disable 'Require Unmetered Wi-Fi' in Schedule if you want Tailscale syncing over cellular."
+                        "Set Primary URL to Home Wi-Fi LAN (http://192.168.x.x:8765) and Failover URL to Tailscale (http://100.x.y.z:8765) or Cloudflare Tunnel (https://...). When off-site, LAN fails over automatically after 4 seconds."
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    GuideTitleText("Cloudflare Tunnel (https://...) — 100 MB Upload Cap")
+                    Spacer(modifier = Modifier.height(10.dp))
+                    GuideTitleText("Cloudflare Tunnel (100 MB Cap) & Access Service Tokens")
                     Spacer(modifier = Modifier.height(4.dp))
                     GuideBodyText(
-                        "Cloudflare Free and Pro plans reject request bodies larger than 100 MB with HTTP 413 Payload Too Large.\n\n" +
-                            "Recommended Streams settings behind Cloudflare:\n" +
-                            "• Max MMS Media per Delta ZIP: 40 MB\n" +
-                            "• Max Audio Batch Size per ZIP: 25 MB or 50 MB\n\n" +
-                            "Watermarks never advance on HTTP 413, so lowering batch caps and retrying is always lossless."
+                        "Cloudflare Free/Pro rejects bodies > 100 MB (HTTP 413). Set Max MMS Media = 40 MB and Max Audio Batch = 25–50 MB in Streams. If Cloudflare Access Zero Trust is enabled, add your CF-Access-Client-Id and Secret in Receiver Settings."
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    GuideTitleText("WebDAV & S3-Compatible (R2 / B2 / MinIO / AWS)")
+                    Spacer(modifier = Modifier.height(4.dp))
+                    GuideBodyText(
+                        "Switch destination type in Settings → Receiver to ship identical SHA-256 delta ZIPs via pure-OkHttp WebDAV (Nextcloud, Synology NAS) or AWS SigV4 S3/R2 buckets with zero heavy SDKs."
                     )
                 }
 

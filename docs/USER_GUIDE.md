@@ -1,4 +1,4 @@
-# A.I.M. Mobile Backup — Sovereign User Guide (`v0.3.0`)
+# A.I.M. Mobile Backup — Sovereign User Guide (`v0.4.0`)
 
 **A.I.M. Mobile Backup** (`com.aim.mobilebackup`) is a 100% read-only, sideloaded Android 14/15 incremental delta shipper for [`aim-calendar`](https://github.com/BrianV1981/aim-calendar). It streams **SMS**, **raw binary MMS media**, **Call Logs**, and **TalkerACR call recordings** (`*.amr` + `.props/*.json`) in small verified ZIP bundles without Google Play Services, cloud OAuth bloat, or ever modifying or deleting handset data.
 
@@ -29,13 +29,20 @@ Works transparently from anywhere over cellular or remote Wi-Fi with zero open r
 - Set **Receiver Base URL** to your receiver's Tailscale IP (`http://100.x.y.z:8765`).
 - In **Settings → Schedule**, turn **OFF** *Require Unmetered Wi-Fi* if you want scheduled syncs to run over cellular Tailscale.
 
-### Option C — Cloudflare Tunnel (`https://backup.yourdomain.com`)
+### Option C — Cloudflare Tunnel (`https://backup.yourdomain.com`), Failover & Access Zero Trust
 Ideal if you expose `aim-receiver` over HTTPS via `cloudflared` without running Tailscale on the phone.
+- **Automatic LAN → Remote Failover:** Set **Primary Receiver URL** to your Home Wi-Fi LAN (`http://192.168.4.20:8765`) and **Failover URL** to your Tailscale or Cloudflare URL. When away from home, LAN times out in 4 seconds and automatically fails over to your remote URL.
+- **Cloudflare Access Zero Trust:** If your tunnel is gated by a Cloudflare Access policy, enter your Service Token (`CF-Access-Client-Id` and `CF-Access-Client-Secret`) under **Settings → Receiver**.
 - **CRITICAL (`100 MB` Cloudflare Edge Limit):** Cloudflare Free and Pro plans reject HTTP request bodies larger than **`100 MB`** with **`HTTP 413 Payload Too Large`**.
 - **Recommended Cloudflare Settings (`Settings → Streams`):**
   - **Max MMS Media per Delta ZIP:** Set to **`40 MB`** (leaves safe headroom for XML + ZIP headers).
   - **Max Audio Batch Size per ZIP:** Set to **`25 MB`** or **`50 MB`** (never `100 MB`).
 - Because A.I.M. Mobile Backup uses Two-Phase SHA-256 ACK, any `HTTP 413` leaves watermarks completely untouched so you can lower the batch cap and retry with zero data loss.
+
+### Option D — Universal Self-Hosted WebDAV & S3-Compatible (R2 / B2 / MinIO / AWS)
+Switch destination type at the top of **Settings → Receiver**:
+- **WebDAV (Nextcloud, Synology NAS, OwnCloud):** Automatically ensures `<baseUrl>/<device_id>/` via `MKCOL` and streams ZIPs via `PUT` (Basic Auth with Username + App Password, or Bearer Auth when Username is blank).
+- **S3 / R2 (Cloudflare R2, Backblaze B2, MinIO, Wasabi, AWS S3):** Pure-OkHttp AWS SigV4 (`AWS4-HMAC-SHA256`) signing using the exact precomputed `SHA-256` of each ZIP as `x-amz-content-sha256` for end-to-end cryptographic verification (use `Region = auto` for Cloudflare R2).
 
 ---
 

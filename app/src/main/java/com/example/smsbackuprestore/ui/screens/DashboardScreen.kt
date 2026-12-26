@@ -73,6 +73,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.smsbackuprestore.data.extraction.TalkerStorageMode
+import com.example.smsbackuprestore.data.model.SyncDestinationType
 import com.example.smsbackuprestore.rcs.RcsRoleHelper
 import com.example.smsbackuprestore.ui.components.AimGlassCard
 import com.example.smsbackuprestore.ui.components.AimMonospacePill
@@ -185,7 +186,7 @@ fun DashboardScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "4-STREAM DELTA SHIPPER · v0.3.1",
+                                text = "4-STREAM DELTA SHIPPER · v0.4.0",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
                                 letterSpacing = 0.7.sp,
@@ -355,7 +356,12 @@ fun DashboardScreen(
                     is ReceiverHealthUiState.Unchecked -> tokens.textMuted
                 }
                 val healthPillText = when (val h = uiState.healthState) {
-                    is ReceiverHealthUiState.Online -> "ONLINE · ${h.latencyMs}ms"
+                    is ReceiverHealthUiState.Online -> {
+                        val via = if (h.endpointLabel.isNotBlank() && h.endpointLabel != "Primary") {
+                            " · ${h.endpointLabel.uppercase()}"
+                        } else ""
+                        "ONLINE$via · ${h.latencyMs}ms"
+                    }
                     is ReceiverHealthUiState.Checking -> "PINGING..."
                     is ReceiverHealthUiState.Offline -> "OFFLINE"
                     is ReceiverHealthUiState.Unchecked -> "STANDBY"
@@ -397,18 +403,24 @@ fun DashboardScreen(
                             .padding(horizontal = 12.dp, vertical = 10.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            val activeEndpoint = uiState.config.activeEndpointDisplay()
+                            val destTag = when (uiState.config.destinationType) {
+                                SyncDestinationType.AIM_HTTP -> if (uiState.config.secondaryServerUrl.isNotBlank()) "AIM HTTP + FAILOVER" else "AIM HTTP"
+                                SyncDestinationType.WEBDAV -> "WEBDAV"
+                                SyncDestinationType.S3 -> "S3 / R2 SIGV4"
+                            }
                             Text(
-                                text = uiState.config.serverUrl.ifBlank { "http://<tailscale-or-lan>:8765  (open Settings)" },
+                                text = activeEndpoint.ifBlank { "http://<tailscale-or-lan>:8765  (open Settings)" },
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 12.sp,
-                                color = if (uiState.config.serverUrl.isNotBlank()) tokens.textPrimary else tokens.textMuted,
+                                color = if (activeEndpoint.isNotBlank()) tokens.textPrimary else tokens.textMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             val subtitle = when (val h = uiState.healthState) {
-                                is ReceiverHealthUiState.Online -> "${h.service} v${h.version} · Bearer Auth"
+                                is ReceiverHealthUiState.Online -> "$destTag · ${h.service} v${h.version}"
                                 is ReceiverHealthUiState.Offline -> h.reason
-                                else -> "POST /api/v1/delta · SHA-256 ACK"
+                                else -> "$destTag · SHA-256 Verified Delta Pipe"
                             }
                             Text(
                                 text = subtitle,

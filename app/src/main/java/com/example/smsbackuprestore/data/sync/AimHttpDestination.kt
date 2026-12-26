@@ -1,0 +1,122 @@
+package com.example.smsbackuprestore.data.sync
+
+import com.example.smsbackuprestore.data.model.SyncDestinationType
+import com.example.smsbackuprestore.data.state.DiagnosticLog
+import okhttp3.OkHttpClient
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/**
+ * A.I.M. Calendar HTTP destination supporting:
+ * 1. Primary LAN URL with fast connect timeout when a secondary URL is configured
+ * 2. Automatic failover to Secondary / Remote URL (Tailscale or Cloudflare Tunnel) on unreachable / 5xx
+ * 3. Optional Cloudflare Access Zero Trust headers (CF-Access-Client-Id / CF-Access-Client-Secret)
+ */
+class AimHttpDestination(
+    private val primaryUrl: String,
+    private val secondaryUrl: String = "",
+    private val authToken: String,
+    private val cfAccessClientId: String = "",
+    private val cfAccessClientSecret: String = "",
+    private val primaryEngine: AimCalendarSyncEngine = AimCalendarSyncEngine(
+        if (secondaryUrl.isNotBlank()) fastFailoverPrimaryClient() else AimCalendarSyncEngine.defaultOkHttpClient()
+    ),
+    private val secondaryEngine: AimCalendarSyncEngine = AimCalendarSyncEngine()
+) : SyncDestination {
+
+    override val id: String = "aim_http_primary"
+    override val name: String = "A.I.M. Calendar Receiver"
+    override val type: SyncDestinationType = SyncDestinationType.AIM_HTTP
+
+    private fun buildExtraHeaders(): Map<String, String> {
+        val idVal = cfAccessClientId.trim()
+        val secretVal = cfAccessClientSecret.trim()
+        if (idVal.isBlank() || secretVal.isBlank()) return emptyMap()
+        return mapOf(
+            HEADER_CF_ACCESS_CLIENT_ID to idVal,
+            HEADER_CF_ACCESS_CLIENT_SECRET to secretVal
+        )
+    }
+
+    override fun testHealth(): HealthCheckResult {
+        val headers = buildExtraHeaders()
+        val primaryResult = primaryEngine.checkHealth(primaryUrl, authToken, headers)
+        if (primaryResult is HealthCheckResult.Online) {
+            return primaryResult.copy(endpointLabel = "Primary")
+        }
+
+        val fallback = secondaryUrl.trim()
+        if (fallback.isBlank()) {
+            return primaryResult
+        }
+
+        DiagnosticLog.record("Failover", "Primary health failed (${(primaryResult as HealthCheckResult.Offline).reason}); probing failover URL")
+        return when (val secondaryResult = secondaryEngine.checkHealth(fallback, authToken, headers)) {
+            is HealthCheckResult.Online -> secondaryResult.copy(endpointLabel = "Failover")
+            is HealthCheckResult.Offline -> HealthCheckResult.Offline(
+                httpCode = secondaryResult.httpCode ?: primaryResult.httpCode,
+                reason = "Primary failed (${primaryResult.reason}); Failover failed (${secondaryResult.reason})"
+            )
+        }
+    }
+
+    override fun uploadBundle(
+        deviceId: String,
+        bundleId: String,
+        sha256Hex: String,
+        zipFile: File
+    ): DeltaUploadResult {
+        val headers = buildExtraHeaders()
+        val primaryResult = primaryEngine.uploadDeltaBundle(
+            serverUrl = primaryUrl,
+            authToken = authToken,
+            deviceId = deviceId,
+            bundleId = bundleId,
+            sha256Hex = sha256Hex,
+            zipFile = zipFile,
+            extraHeaders = headers
+        )
+
+        if (primaryResult is DeltaUploadResult.Accepted) {
+            return primaryResult
+        }
+
+        val rejected = primaryResult as DeltaUploadResult.Rejected
+        val fallback = secondaryUrl.trim()
+        val shouldFailover = fallback.isNotBlank() && (rejected.httpCode == null || rejected.retryable)
+        if (!shouldFailover) {
+            return rejected
+        }
+
+        DiagnosticLog.record("Failover", "Primary upload failed (${rejected.reason}); failing over to secondary URL")
+        return when (
+            val secondaryResult = secondaryEngine.uploadDeltaBundle(
+                serverUrl = fallback,
+                authToken = authToken,
+                deviceId = deviceId,
+                bundleId = bundleId,
+                sha256Hex = sha256Hex,
+                zipFile = zipFile,
+                extraHeaders = headers
+            )
+        ) {
+            is DeltaUploadResult.Accepted -> secondaryResult
+            is DeltaUploadResult.Rejected -> DeltaUploadResult.Rejected(
+                httpCode = secondaryResult.httpCode ?: rejected.httpCode,
+                reason = "Primary failed (${rejected.reason}); Failover failed (${secondaryResult.reason})",
+                retryable = secondaryResult.retryable || rejected.retryable
+            )
+        }
+    }
+
+    companion object {
+        const val HEADER_CF_ACCESS_CLIENT_ID = "CF-Access-Client-Id"
+        const val HEADER_CF_ACCESS_CLIENT_SECRET = "CF-Access-Client-Secret"
+
+        fun fastFailoverPrimaryClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .writeTimeout(5, TimeUnit.MINUTES)
+            .readTimeout(2, TimeUnit.MINUTES)
+            .build()
+    }
+}

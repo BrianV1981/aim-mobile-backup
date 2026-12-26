@@ -84,6 +84,7 @@ import com.example.smsbackuprestore.data.extraction.TalkerAcrDiffPlanner
 import com.example.smsbackuprestore.data.extraction.TalkerAcrSyncEngine
 import com.example.smsbackuprestore.data.model.DeltaSyncConfig
 import com.example.smsbackuprestore.data.model.DeviceIdValidator
+import com.example.smsbackuprestore.data.model.SyncDestinationType
 import com.example.smsbackuprestore.data.state.DiagnosticLog
 import com.example.smsbackuprestore.data.state.SyncConfigStore
 import com.example.smsbackuprestore.rcs.RcsRoleHelper
@@ -127,6 +128,8 @@ fun SettingsScreen(
     var config by remember { mutableStateOf(configStore.loadConfig()) }
     var selectedTabIdx by remember { mutableIntStateOf(0) }
     var showToken by remember { mutableStateOf(false) }
+    var showCfSecret by remember { mutableStateOf(false) }
+    var showSecondarySecret by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var storageStatus by remember { mutableStateOf(talkerEngine.inspectStorageStatus(config.talkerSafTreeUri)) }
     var isBatteryExempt by remember { mutableStateOf(BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)) }
@@ -329,68 +332,347 @@ fun SettingsScreen(
                 ) {
                     when (SettingsTab.entries[selectedTabIdx]) {
                         SettingsTab.RECEIVER -> {
-                            AimSectionLabel("Sovereign Receiver · aim-calendar v1")
+                            AimSectionLabel("Sync Destination · Pluggable Core")
                             AimGlassCard {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(
-                                        text = "LAN / Tailscale / Cloudflare Pipe",
-                                        fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.sp,
-                                        color = tokens.textPrimary,
-                                        modifier = Modifier.weight(1f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                    listOf(
+                                        SyncDestinationType.AIM_HTTP to "A.I.M. HTTP",
+                                        SyncDestinationType.WEBDAV to "WebDAV",
+                                        SyncDestinationType.S3 to "S3 / R2"
+                                    ).forEach { (destType, label) ->
+                                        val selected = config.destinationType == destType
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = {
+                                                persistConfig(
+                                                    config.copy(destinationType = destType),
+                                                    rescheduleWorker = true
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = label,
+                                                    fontFamily = JetBrainsMonoFamily,
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            },
+                                            colors = chipColors,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                when (config.destinationType) {
+                                    SyncDestinationType.AIM_HTTP -> {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "LAN / Tailscale / Cloudflare Pipe",
+                                                fontFamily = InterFontFamily,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 14.sp,
+                                                color = tokens.textPrimary,
+                                                modifier = Modifier.weight(1f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            AimInfoBubble(
+                                                title = "Primary + Failover & Cloudflare 100 MB Cap",
+                                                body = "Set Primary URL to your fast Home LAN (http://192.168.x.x:8765) and optional Failover URL to Tailscale or HTTPS Cloudflare Tunnel. When away from home, LAN fails over automatically after 4s.\n\nCloudflare Free/Pro caps uploads at 100 MB (HTTP 413), so use 40 MB MMS / 25-50 MB Audio caps in Streams."
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "Streams binary delta ZIPs to POST /api/v1/delta with two-phase SHA-256 receipts, dual Bearer/Webhook headers, and optional automatic failover.",
+                                            fontFamily = InterFontFamily,
+                                            fontSize = 12.sp,
+                                            color = tokens.textSecondary
+                                        )
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        OutlinedTextField(
+                                            value = config.serverUrl,
+                                            onValueChange = { persistConfig(config.copy(serverUrl = it), rescheduleWorker = true) },
+                                            label = { Text("Primary Receiver URL", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            placeholder = { Text("http://192.168.4.20:8765") },
+                                            singleLine = true,
+                                            colors = inputColors,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        OutlinedTextField(
+                                            value = config.secondaryServerUrl,
+                                            onValueChange = { persistConfig(config.copy(secondaryServerUrl = it), rescheduleWorker = true) },
+                                            label = { Text("Failover URL (Optional)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            placeholder = { Text("https://sync.yourdomain.com or http://100.x.y.z:8765") },
+                                            supportingText = {
+                                                Text(
+                                                    text = "Optional off-site Tailscale or Cloudflare URL used automatically if Primary LAN is unreachable.",
+                                                    fontFamily = JetBrainsMonoFamily,
+                                                    fontSize = 10.sp
+                                                )
+                                            },
+                                            singleLine = true,
+                                            colors = inputColors,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        OutlinedTextField(
+                                            value = config.authToken,
+                                            onValueChange = { persistConfig(config.copy(authToken = it), rescheduleWorker = true) },
+                                            label = { Text("M2M Bearer / Webhook Token", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            singleLine = true,
+                                            colors = inputColors,
+                                            visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
+                                            trailingIcon = {
+                                                Text(
+                                                    text = if (showToken) "HIDE" else "SHOW",
+                                                    fontFamily = JetBrainsMonoFamily,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 11.sp,
+                                                    color = tokens.accent,
+                                                    modifier = Modifier
+                                                        .clickable { showToken = !showToken }
+                                                        .padding(horizontal = 12.dp)
+                                                )
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+
+                                    SyncDestinationType.WEBDAV -> {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "WebDAV (Nextcloud / Synology / NAS)",
+                                                fontFamily = InterFontFamily,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 14.sp,
+                                                color = tokens.textPrimary,
+                                                modifier = Modifier.weight(1f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            AimInfoBubble(
+                                                title = "Pure-OkHttp WebDAV Connector",
+                                                body = "Creates <baseUrl>/<device_id>/ via MKCOL and streams delta ZIPs via PUT. Enter Username + App Password for Basic Auth, or leave Username blank to send a Bearer token."
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        OutlinedTextField(
+                                            value = config.webDavUrl,
+                                            onValueChange = { persistConfig(config.copy(webDavUrl = it), rescheduleWorker = true) },
+                                            label = { Text("WebDAV Folder URL", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            placeholder = { Text("https://cloud.example.com/remote.php/dav/files/user/aim") },
+                                            singleLine = true,
+                                            colors = inputColors,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        OutlinedTextField(
+                                            value = config.webDavUsername,
+                                            onValueChange = { persistConfig(config.copy(webDavUsername = it), rescheduleWorker = true) },
+                                            label = { Text("Username (Blank = Bearer)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            singleLine = true,
+                                            colors = inputColors,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        OutlinedTextField(
+                                            value = config.webDavPassword,
+                                            onValueChange = { persistConfig(config.copy(webDavPassword = it), rescheduleWorker = true) },
+                                            label = { Text("App Password / Token", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            singleLine = true,
+                                            colors = inputColors,
+                                            visualTransformation = if (showSecondarySecret) VisualTransformation.None else PasswordVisualTransformation(),
+                                            trailingIcon = {
+                                                Text(
+                                                    text = if (showSecondarySecret) "HIDE" else "SHOW",
+                                                    fontFamily = JetBrainsMonoFamily,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 11.sp,
+                                                    color = tokens.accent,
+                                                    modifier = Modifier
+                                                        .clickable { showSecondarySecret = !showSecondarySecret }
+                                                        .padding(horizontal = 12.dp)
+                                                )
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+
+                                    SyncDestinationType.S3 -> {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "S3-Compatible (R2 / B2 / MinIO / AWS)",
+                                                fontFamily = InterFontFamily,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 14.sp,
+                                                color = tokens.textPrimary,
+                                                modifier = Modifier.weight(1f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            AimInfoBubble(
+                                                title = "Pure-OkHttp AWS SigV4 Storage",
+                                                body = "Signs path-style PUT uploads with AWS4-HMAC-SHA256 using the exact delta ZIP SHA-256 digest (x-amz-content-sha256) for end-to-end cryptographic verification. Works with Cloudflare R2 (region=auto), Backblaze B2, MinIO, Wasabi, and AWS S3."
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        OutlinedTextField(
+                                            value = config.s3EndpointUrl,
+                                            onValueChange = { persistConfig(config.copy(s3EndpointUrl = it), rescheduleWorker = true) },
+                                            label = { Text("S3 Endpoint URL", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            placeholder = { Text("https://<acct>.r2.cloudflarestorage.com") },
+                                            singleLine = true,
+                                            colors = inputColors,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OutlinedTextField(
+                                                value = config.s3Bucket,
+                                                onValueChange = { persistConfig(config.copy(s3Bucket = it), rescheduleWorker = true) },
+                                                label = { Text("Bucket", maxLines = 1) },
+                                                placeholder = { Text("aim-backups") },
+                                                singleLine = true,
+                                                colors = inputColors,
+                                                modifier = Modifier.weight(1.4f)
+                                            )
+                                            OutlinedTextField(
+                                                value = config.s3Region,
+                                                onValueChange = { persistConfig(config.copy(s3Region = it), rescheduleWorker = true) },
+                                                label = { Text("Region", maxLines = 1) },
+                                                placeholder = { Text("auto") },
+                                                singleLine = true,
+                                                colors = inputColors,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        OutlinedTextField(
+                                            value = config.s3AccessKeyId,
+                                            onValueChange = { persistConfig(config.copy(s3AccessKeyId = it), rescheduleWorker = true) },
+                                            label = { Text("Access Key ID", maxLines = 1) },
+                                            singleLine = true,
+                                            colors = inputColors,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        OutlinedTextField(
+                                            value = config.s3SecretAccessKey,
+                                            onValueChange = { persistConfig(config.copy(s3SecretAccessKey = it), rescheduleWorker = true) },
+                                            label = { Text("Secret Access Key", maxLines = 1) },
+                                            singleLine = true,
+                                            colors = inputColors,
+                                            visualTransformation = if (showSecondarySecret) VisualTransformation.None else PasswordVisualTransformation(),
+                                            trailingIcon = {
+                                                Text(
+                                                    text = if (showSecondarySecret) "HIDE" else "SHOW",
+                                                    fontFamily = JetBrainsMonoFamily,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 11.sp,
+                                                    color = tokens.accent,
+                                                    modifier = Modifier
+                                                        .clickable { showSecondarySecret = !showSecondarySecret }
+                                                        .padding(horizontal = 12.dp)
+                                                )
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        OutlinedTextField(
+                                            value = config.s3KeyPrefix,
+                                            onValueChange = { persistConfig(config.copy(s3KeyPrefix = it), rescheduleWorker = true) },
+                                            label = { Text("Key Prefix (Optional)", maxLines = 1) },
+                                            placeholder = { Text("mobile-deltas/") },
+                                            singleLine = true,
+                                            colors = inputColors,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Optional Cloudflare Access Zero Trust Service Token (AIM HTTP & WebDAV)
+                            if (config.destinationType != SyncDestinationType.S3) {
+                                AimSectionLabel("Cloudflare Access Zero Trust (Optional)")
+                                AimGlassCard {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Service Token Headers",
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            color = tokens.textPrimary,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        AimInfoBubble(
+                                            title = "Cloudflare Access Service Tokens",
+                                            body = "If your Cloudflare Tunnel is protected by a Cloudflare Access Zero Trust policy, enter your Service Token here to transmit CF-Access-Client-Id and CF-Access-Client-Secret on every request."
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    OutlinedTextField(
+                                        value = config.cfAccessClientId,
+                                        onValueChange = { persistConfig(config.copy(cfAccessClientId = it), rescheduleWorker = true) },
+                                        label = { Text("CF-Access-Client-Id", maxLines = 1) },
+                                        placeholder = { Text("xxxx.access (optional)") },
+                                        singleLine = true,
+                                        colors = inputColors,
+                                        modifier = Modifier.fillMaxWidth()
                                     )
-                                    AimInfoBubble(
-                                        title = "Receiver URL & Cloudflare 100 MB Cap",
-                                        body = "Point this to your Home Wi-Fi LAN IP (http://192.168.x.x:8765), Tailscale IP (http://100.x.y.z:8765), or HTTPS Cloudflare Tunnel.\n\nCloudflare Free/Pro caps uploads at 100 MB (HTTP 413), so set Max MMS Media to 40 MB and Max Audio Batch to 25-50 MB in the Streams tab when using Cloudflare."
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    OutlinedTextField(
+                                        value = config.cfAccessClientSecret,
+                                        onValueChange = { persistConfig(config.copy(cfAccessClientSecret = it), rescheduleWorker = true) },
+                                        label = { Text("CF-Access-Client-Secret", maxLines = 1) },
+                                        singleLine = true,
+                                        colors = inputColors,
+                                        visualTransformation = if (showCfSecret) VisualTransformation.None else PasswordVisualTransformation(),
+                                        trailingIcon = {
+                                            Text(
+                                                text = if (showCfSecret) "HIDE" else "SHOW",
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 11.sp,
+                                                color = tokens.accent,
+                                                modifier = Modifier
+                                                    .clickable { showCfSecret = !showCfSecret }
+                                                    .padding(horizontal = 12.dp)
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Streams tiny binary delta ZIPs directly to POST /api/v1/delta with two-phase SHA-256 receipts. Transmits both Authorization: Bearer and Aim-Connect-Webhook-Secret headers alongside X-AIM-Device-ID isolation.",
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 12.sp,
-                                    color = tokens.textSecondary
-                                )
-                                Spacer(modifier = Modifier.height(14.dp))
-                                OutlinedTextField(
-                                    value = config.serverUrl,
-                                    onValueChange = { persistConfig(config.copy(serverUrl = it), rescheduleWorker = true) },
-                                    label = { Text("Receiver Base URL") },
-                                    placeholder = { Text("http://192.168.4.20:8765") },
-                                    singleLine = true,
-                                    colors = inputColors,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
-                                OutlinedTextField(
-                                    value = config.authToken,
-                                    onValueChange = { persistConfig(config.copy(authToken = it), rescheduleWorker = true) },
-                                    label = { Text("M2M Bearer / Webhook Token") },
-                                    singleLine = true,
-                                    colors = inputColors,
-                                    visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
-                                    trailingIcon = {
-                                        Text(
-                                            text = if (showToken) "HIDE" else "SHOW",
-                                            fontFamily = JetBrainsMonoFamily,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 11.sp,
-                                            color = tokens.accent,
-                                            modifier = Modifier
-                                                .clickable { showToken = !showToken }
-                                                .padding(horizontal = 12.dp)
-                                        )
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
+                            }
+
+                            // Shared Mandatory Device Isolation Card
+                            AimSectionLabel("Device Isolation (Mandatory)")
+                            AimGlassCard {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -399,16 +681,17 @@ fun SettingsScreen(
                                     Text(
                                         text = "Device Isolation Slug",
                                         fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 12.sp,
-                                        color = tokens.textSecondary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        color = tokens.textPrimary,
                                         modifier = Modifier.weight(1f)
                                     )
                                     AimInfoBubble(
                                         title = "Device Isolation (X-AIM-Device-ID)",
-                                        body = "Routes every delta bundle into conversations/delta_inbox/<device_id>/ on aim-calendar. Always use a staging slug like dev-phone during testing so production Daily Notes and LanceDB tables stay untouched."
+                                        body = "Routes every delta bundle into a dedicated per-device folder across AIM HTTP, WebDAV, and S3. Always use a staging slug like dev-phone during testing so production Daily Notes stay untouched."
                                     )
                                 }
+                                Spacer(modifier = Modifier.height(8.dp))
                                 OutlinedTextField(
                                     value = config.deviceId,
                                     onValueChange = { persistConfig(config.copy(deviceId = it), rescheduleWorker = true) },
@@ -416,9 +699,15 @@ fun SettingsScreen(
                                     placeholder = { Text("dev-phone or prod-primary") },
                                     isError = config.deviceId.isNotBlank() && !deviceIdValid,
                                     supportingText = {
+                                        val slug = config.deviceId.trim()
+                                        val pathHint = when (config.destinationType) {
+                                            SyncDestinationType.AIM_HTTP -> "Staging path: conversations/delta_inbox/$slug/"
+                                            SyncDestinationType.WEBDAV -> "WebDAV folder: <base>/$slug/<bundle>.zip"
+                                            SyncDestinationType.S3 -> "S3 key: ${config.s3KeyPrefix.trim().trim('/').let { if (it.isBlank()) "" else "$it/" }}$slug/<bundle>.zip"
+                                        }
                                         Text(
                                             text = if (deviceIdValid) {
-                                                "Staging path: conversations/delta_inbox/${config.deviceId.trim()}/"
+                                                pathHint
                                             } else {
                                                 "Required. Use dev-phone for testing so production Daily Notes stay isolated."
                                             },
@@ -1439,7 +1728,7 @@ fun SettingsScreen(
                                         }
                                 ) {
                                     Text(
-                                        text = "A.I.M. Mobile Backup v0.3.1 · MIT License",
+                                        text = "A.I.M. Mobile Backup v0.4.0 · MIT License",
                                         fontFamily = InterFontFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.sp,

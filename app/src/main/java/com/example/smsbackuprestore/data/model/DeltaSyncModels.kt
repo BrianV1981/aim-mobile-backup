@@ -15,9 +15,29 @@ object DeviceIdValidator {
 }
 
 @Serializable
+enum class SyncDestinationType {
+    @SerialName("aim_http") AIM_HTTP,
+    @SerialName("webdav") WEBDAV,
+    @SerialName("s3") S3
+}
+
+@Serializable
 data class DeltaSyncConfig(
+    val destinationType: SyncDestinationType = SyncDestinationType.AIM_HTTP,
     val serverUrl: String = "",
+    val secondaryServerUrl: String = "",
     val authToken: String = "",
+    val cfAccessClientId: String = "",
+    val cfAccessClientSecret: String = "",
+    val webDavUrl: String = "",
+    val webDavUsername: String = "",
+    val webDavPassword: String = "",
+    val s3EndpointUrl: String = "",
+    val s3Bucket: String = "",
+    val s3Region: String = "auto",
+    val s3AccessKeyId: String = "",
+    val s3SecretAccessKey: String = "",
+    val s3KeyPrefix: String = "",
     val deviceId: String = "",
     val includeMmsMedia: Boolean = true,
     val includeTalkerAudio: Boolean = true,
@@ -41,17 +61,64 @@ data class DeltaSyncConfig(
 ) {
     fun validationErrors(): List<String> {
         val errors = mutableListOf<String>()
-        val trimmedUrl = serverUrl.trim()
-        if (trimmedUrl.isBlank() || (!trimmedUrl.startsWith("http://") && !trimmedUrl.startsWith("https://"))) {
-            errors.add("Server URL must start with http:// or https://")
-        }
-        if (authToken.isBlank()) {
-            errors.add("Auth token is required")
+        when (destinationType) {
+            SyncDestinationType.AIM_HTTP -> {
+                val trimmedUrl = serverUrl.trim()
+                if (trimmedUrl.isBlank() || (!trimmedUrl.startsWith("http://") && !trimmedUrl.startsWith("https://"))) {
+                    errors.add("Server URL must start with http:// or https://")
+                }
+                val trimmedSecondary = secondaryServerUrl.trim()
+                if (trimmedSecondary.isNotBlank() &&
+                    !trimmedSecondary.startsWith("http://") &&
+                    !trimmedSecondary.startsWith("https://")
+                ) {
+                    errors.add("Failover URL must start with http:// or https://")
+                }
+                if (authToken.isBlank()) {
+                    errors.add("Auth token is required")
+                }
+                val hasCfId = cfAccessClientId.isNotBlank()
+                val hasCfSecret = cfAccessClientSecret.isNotBlank()
+                if (hasCfId != hasCfSecret) {
+                    errors.add("Cloudflare Access requires both Client ID and Client Secret")
+                }
+            }
+            SyncDestinationType.WEBDAV -> {
+                val trimmedDav = webDavUrl.trim()
+                if (trimmedDav.isBlank() || (!trimmedDav.startsWith("http://") && !trimmedDav.startsWith("https://"))) {
+                    errors.add("WebDAV URL must start with http:// or https://")
+                }
+                if (webDavPassword.isBlank()) {
+                    errors.add("WebDAV password or bearer token is required")
+                }
+            }
+            SyncDestinationType.S3 -> {
+                val trimmedEndpoint = s3EndpointUrl.trim()
+                if (trimmedEndpoint.isBlank() || (!trimmedEndpoint.startsWith("http://") && !trimmedEndpoint.startsWith("https://"))) {
+                    errors.add("S3 Endpoint URL must start with http:// or https://")
+                }
+                if (s3Bucket.isBlank()) {
+                    errors.add("S3 Bucket name is required")
+                }
+                if (s3AccessKeyId.isBlank() || s3SecretAccessKey.isBlank()) {
+                    errors.add("S3 Access Key ID and Secret Access Key are required")
+                }
+            }
         }
         if (!DeviceIdValidator.isValid(deviceId)) {
             errors.add("Device ID slug is required (e.g. dev-phone or prod-primary)")
         }
         return errors
+    }
+
+    fun activeEndpointDisplay(): String = when (destinationType) {
+        SyncDestinationType.AIM_HTTP -> serverUrl.trim()
+        SyncDestinationType.WEBDAV -> webDavUrl.trim()
+        SyncDestinationType.S3 -> {
+            val ep = s3EndpointUrl.trim().trimEnd('/')
+            val bucket = s3Bucket.trim()
+            if (ep.isNotBlank() && bucket.isNotBlank()) "$ep/$bucket" else ep
+        }
     }
 
     val isReadyForSync: Boolean

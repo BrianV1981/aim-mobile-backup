@@ -25,6 +25,7 @@ import com.example.smsbackuprestore.data.sync.AimCalendarSyncEngine
 import com.example.smsbackuprestore.data.sync.DeltaSyncCoordinator
 import com.example.smsbackuprestore.data.sync.DeltaSyncRunOutcome
 import com.example.smsbackuprestore.data.sync.HealthCheckResult
+import com.example.smsbackuprestore.data.sync.SyncDestinationFactory
 import com.example.smsbackuprestore.worker.SyncNotificationHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,7 +39,12 @@ import java.io.File
 sealed class ReceiverHealthUiState {
     object Unchecked : ReceiverHealthUiState()
     object Checking : ReceiverHealthUiState()
-    data class Online(val service: String, val version: String, val latencyMs: Long) : ReceiverHealthUiState()
+    data class Online(
+        val service: String,
+        val version: String,
+        val latencyMs: Long,
+        val endpointLabel: String = ""
+    ) : ReceiverHealthUiState()
     data class Offline(val reason: String) : ReceiverHealthUiState()
 }
 
@@ -136,9 +142,9 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
 
     fun testReceiverHealth() {
         val config = configStore.loadConfig()
-        if (config.serverUrl.isBlank()) {
+        if (config.activeEndpointDisplay().isBlank()) {
             _uiState.update {
-                it.copy(healthState = ReceiverHealthUiState.Offline("Configure Receiver URL in Settings first"))
+                it.copy(healthState = ReceiverHealthUiState.Offline("Configure Destination endpoint in Settings first"))
             }
             return
         }
@@ -146,12 +152,14 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(healthState = ReceiverHealthUiState.Checking) }
         viewModelScope.launch(Dispatchers.IO) {
             val nextHealth = try {
-                val result = syncEngine.checkHealth(config.serverUrl, config.authToken)
+                val destination = SyncDestinationFactory.create(config)
+                val result = destination.testHealth()
                 when (result) {
                     is HealthCheckResult.Online -> ReceiverHealthUiState.Online(
-                        service = result.response.service.ifBlank { "aim-calendar-receiver" },
+                        service = result.response.service.ifBlank { destination.name },
                         version = result.response.version.ifBlank { "1.0" },
-                        latencyMs = result.latencyMs
+                        latencyMs = result.latencyMs,
+                        endpointLabel = result.endpointLabel
                     )
                     is HealthCheckResult.Offline -> ReceiverHealthUiState.Offline(result.reason)
                 }

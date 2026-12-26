@@ -56,8 +56,11 @@ sealed class DeltaSyncRunOutcome {
 class DeltaSyncCoordinator(
     private val watermarkStore: WatermarkStore,
     private val bundleBuilder: DeltaBundleBuilder,
-    private val syncEngine: AimCalendarSyncEngine,
-    private val historyStore: SyncHistoryStore? = null
+    private val syncEngine: AimCalendarSyncEngine = AimCalendarSyncEngine(),
+    private val historyStore: SyncHistoryStore? = null,
+    private val destinationProvider: (DeltaSyncConfig) -> SyncDestination = { cfg ->
+        SyncDestinationFactory.create(cfg, syncEngine)
+    }
 ) {
     suspend fun runDeltaSync(
         config: DeltaSyncConfig,
@@ -99,6 +102,7 @@ class DeltaSyncCoordinator(
         var remainingAudio = 0
         var hasMoreMms = false
 
+        val destination = destinationProvider(config)
         val telemetryCutoffMs = TalkerAcrDiffPlanner.parseBaselineCutoffMs(config.telemetryBaselineCutoffDate) ?: 0L
         val telemetryCutoffSec = telemetryCutoffMs / 1000L
 
@@ -156,13 +160,11 @@ class DeltaSyncCoordinator(
             hasMoreMms = ready.hasMoreMms
             try {
                 onStageUpdate(
-                    "Uploading ${ready.bundleId}",
+                    "Uploading ${ready.bundleId} (${destination.name})",
                     "Streaming ${ready.sizeBytes / 1024} KB (SHA-256 ${ready.sha256Hex.take(10)}...)"
                 )
 
-                val uploadResult = syncEngine.uploadDeltaBundle(
-                    serverUrl = config.serverUrl,
-                    authToken = config.authToken,
+                val uploadResult = destination.uploadBundle(
                     deviceId = config.deviceId,
                     bundleId = ready.bundleId,
                     sha256Hex = ready.sha256Hex,

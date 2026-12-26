@@ -459,4 +459,47 @@ class DeltaSyncCoordinatorAndWatermarkStoreTest {
         assertEquals(com.example.smsbackuprestore.data.model.SyncTrigger.SCHEDULED, history[2].trigger)
         assertEquals(0L, history[2].bytesSent)
     }
+
+    @Test
+    fun coordinator_shipsThroughPluggableS3DestinationAndAdvancesWatermarks() = runTest {
+        val stateDir = tempFolder.newFolder("state_s3_coord")
+        val stagingDir = tempFolder.newFolder("staging_s3_coord")
+        val watermarkStore = WatermarkStore(stateDir)
+        val historyStore = com.example.smsbackuprestore.data.state.SyncHistoryStore(stateDir)
+        val coordinator = DeltaSyncCoordinator(
+            watermarkStore = watermarkStore,
+            bundleBuilder = DeltaBundleBuilder(),
+            historyStore = historyStore
+        )
+
+        server.enqueue(MockResponse().setResponseCode(200))
+
+        val config = DeltaSyncConfig(
+            destinationType = com.example.smsbackuprestore.data.model.SyncDestinationType.S3,
+            s3EndpointUrl = server.url("/").toString(),
+            s3Bucket = "aim-r2-bucket",
+            s3Region = "auto",
+            s3AccessKeyId = "AKIA_TEST",
+            s3SecretAccessKey = "SECRET_TEST",
+            deviceId = "dev-phone"
+        )
+
+        val outcome = coordinator.runDeltaSync(
+            config = config,
+            stagingDir = stagingDir,
+            extractSms = { flowOf(SmsMessage("+1555", 1_766_760_000_000L, 1, "r2 hello", 1, 0L, 0)) },
+            extractMms = { emptyFlow() },
+            extractCalls = { emptyFlow() },
+            openMmsPartStream = { null },
+            planAudioBatch = { _, manifest -> TalkerAcrDiffPlanner.planNextBatch(emptyList(), manifest) to emptyList() }
+        )
+
+        assertTrue(outcome is DeltaSyncRunOutcome.Synced)
+        assertEquals(1_766_760_000_000L, watermarkStore.readWatermarks().lastSmsTsMs)
+        assertEquals(1, historyStore.readEntries().size)
+        val req = server.takeRequest()
+        assertEquals("PUT", req.method)
+        assertTrue(req.path!!.startsWith("/aim-r2-bucket/dev-phone/delta_dev-phone_"))
+        assertTrue(req.getHeader("Authorization")!!.startsWith("AWS4-HMAC-SHA256 "))
+    }
 }

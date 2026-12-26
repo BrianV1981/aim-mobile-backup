@@ -2,15 +2,35 @@ package com.example.smsbackuprestore.data.state
 
 import android.content.Context
 import com.example.smsbackuprestore.data.model.DeltaSyncConfig
+import com.example.smsbackuprestore.data.model.SyncDestinationType
 import java.io.File
 
 class SyncConfigStore(private val context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun loadConfig(): DeltaSyncConfig {
+        val destKey = prefs.getString(KEY_DESTINATION_TYPE, "aim_http") ?: "aim_http"
+        val destType = when (destKey.lowercase()) {
+            "webdav" -> SyncDestinationType.WEBDAV
+            "s3" -> SyncDestinationType.S3
+            else -> SyncDestinationType.AIM_HTTP
+        }
         return DeltaSyncConfig(
+            destinationType = destType,
             serverUrl = prefs.getString(KEY_SERVER_URL, "") ?: "",
+            secondaryServerUrl = prefs.getString(KEY_SECONDARY_SERVER_URL, "") ?: "",
             authToken = prefs.getString(KEY_AUTH_TOKEN, "") ?: "",
+            cfAccessClientId = prefs.getString(KEY_CF_ACCESS_CLIENT_ID, "") ?: "",
+            cfAccessClientSecret = prefs.getString(KEY_CF_ACCESS_CLIENT_SECRET, "") ?: "",
+            webDavUrl = prefs.getString(KEY_WEBDAV_URL, "") ?: "",
+            webDavUsername = prefs.getString(KEY_WEBDAV_USERNAME, "") ?: "",
+            webDavPassword = prefs.getString(KEY_WEBDAV_PASSWORD, "") ?: "",
+            s3EndpointUrl = prefs.getString(KEY_S3_ENDPOINT_URL, "") ?: "",
+            s3Bucket = prefs.getString(KEY_S3_BUCKET, "") ?: "",
+            s3Region = prefs.getString(KEY_S3_REGION, "auto") ?: "auto",
+            s3AccessKeyId = prefs.getString(KEY_S3_ACCESS_KEY_ID, "") ?: "",
+            s3SecretAccessKey = prefs.getString(KEY_S3_SECRET_ACCESS_KEY, "") ?: "",
+            s3KeyPrefix = prefs.getString(KEY_S3_KEY_PREFIX, "") ?: "",
             deviceId = prefs.getString(KEY_DEVICE_ID, "") ?: "",
             includeMmsMedia = prefs.getBoolean(KEY_INCLUDE_MMS_MEDIA, true),
             includeTalkerAudio = prefs.getBoolean(KEY_INCLUDE_TALKER_AUDIO, true),
@@ -47,9 +67,27 @@ class SyncConfigStore(private val context: Context) {
     }
 
     fun saveConfig(config: DeltaSyncConfig) {
+        val destKey = when (config.destinationType) {
+            SyncDestinationType.AIM_HTTP -> "aim_http"
+            SyncDestinationType.WEBDAV -> "webdav"
+            SyncDestinationType.S3 -> "s3"
+        }
         prefs.edit()
+            .putString(KEY_DESTINATION_TYPE, destKey)
             .putString(KEY_SERVER_URL, config.serverUrl.trim())
+            .putString(KEY_SECONDARY_SERVER_URL, config.secondaryServerUrl.trim())
             .putString(KEY_AUTH_TOKEN, config.authToken.trim())
+            .putString(KEY_CF_ACCESS_CLIENT_ID, config.cfAccessClientId.trim())
+            .putString(KEY_CF_ACCESS_CLIENT_SECRET, config.cfAccessClientSecret.trim())
+            .putString(KEY_WEBDAV_URL, config.webDavUrl.trim())
+            .putString(KEY_WEBDAV_USERNAME, config.webDavUsername.trim())
+            .putString(KEY_WEBDAV_PASSWORD, config.webDavPassword.trim())
+            .putString(KEY_S3_ENDPOINT_URL, config.s3EndpointUrl.trim())
+            .putString(KEY_S3_BUCKET, config.s3Bucket.trim())
+            .putString(KEY_S3_REGION, config.s3Region.trim().ifBlank { "auto" })
+            .putString(KEY_S3_ACCESS_KEY_ID, config.s3AccessKeyId.trim())
+            .putString(KEY_S3_SECRET_ACCESS_KEY, config.s3SecretAccessKey.trim())
+            .putString(KEY_S3_KEY_PREFIX, config.s3KeyPrefix.trim())
             .putString(KEY_DEVICE_ID, config.deviceId.trim())
             .putBoolean(KEY_INCLUDE_MMS_MEDIA, config.includeMmsMedia)
             .putBoolean(KEY_INCLUDE_TALKER_AUDIO, config.includeTalkerAudio)
@@ -86,8 +124,21 @@ class SyncConfigStore(private val context: Context) {
         const val STATE_DIR_NAME = "aim_delta_state"
 
         // Preserves existing aim_connect_url / aim_connect_token keys for smooth upgrade
+        private const val KEY_DESTINATION_TYPE = "sync_destination_type"
         private const val KEY_SERVER_URL = "aim_connect_url"
+        private const val KEY_SECONDARY_SERVER_URL = "aim_secondary_server_url"
         private const val KEY_AUTH_TOKEN = "aim_connect_token"
+        private const val KEY_CF_ACCESS_CLIENT_ID = "cf_access_client_id"
+        private const val KEY_CF_ACCESS_CLIENT_SECRET = "cf_access_client_secret"
+        private const val KEY_WEBDAV_URL = "webdav_url"
+        private const val KEY_WEBDAV_USERNAME = "webdav_username"
+        private const val KEY_WEBDAV_PASSWORD = "webdav_password"
+        private const val KEY_S3_ENDPOINT_URL = "s3_endpoint_url"
+        private const val KEY_S3_BUCKET = "s3_bucket"
+        private const val KEY_S3_REGION = "s3_region"
+        private const val KEY_S3_ACCESS_KEY_ID = "s3_access_key_id"
+        private const val KEY_S3_SECRET_ACCESS_KEY = "s3_secret_access_key"
+        private const val KEY_S3_KEY_PREFIX = "s3_key_prefix"
         private const val KEY_DEVICE_ID = "aim_device_id"
         private const val KEY_INCLUDE_MMS_MEDIA = "include_mms_media"
         private const val KEY_INCLUDE_TALKER_AUDIO = "include_talker_audio"
