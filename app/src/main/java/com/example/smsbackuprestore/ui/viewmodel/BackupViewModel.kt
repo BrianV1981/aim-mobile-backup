@@ -136,14 +136,20 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
 
         _uiState.update { it.copy(healthState = ReceiverHealthUiState.Checking) }
         viewModelScope.launch(Dispatchers.IO) {
-            val result = syncEngine.checkHealth(config.serverUrl, config.authToken)
-            val nextHealth = when (result) {
-                is HealthCheckResult.Online -> ReceiverHealthUiState.Online(
-                    service = result.response.service.ifBlank { "aim-calendar-receiver" },
-                    version = result.response.version.ifBlank { "1.0" },
-                    latencyMs = result.latencyMs
-                )
-                is HealthCheckResult.Offline -> ReceiverHealthUiState.Offline(result.reason)
+            val nextHealth = try {
+                val result = syncEngine.checkHealth(config.serverUrl, config.authToken)
+                when (result) {
+                    is HealthCheckResult.Online -> ReceiverHealthUiState.Online(
+                        service = result.response.service.ifBlank { "aim-calendar-receiver" },
+                        version = result.response.version.ifBlank { "1.0" },
+                        latencyMs = result.latencyMs
+                    )
+                    is HealthCheckResult.Offline -> ReceiverHealthUiState.Offline(result.reason)
+                }
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                com.example.smsbackuprestore.data.state.DiagnosticLog.recordError("ViewModel", "Health check threw", t)
+                ReceiverHealthUiState.Offline("${t::class.java.simpleName}: ${t.message ?: "Unexpected failure"}")
             }
             _uiState.update { it.copy(healthState = nextHealth) }
         }

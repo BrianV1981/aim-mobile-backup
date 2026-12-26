@@ -1,9 +1,14 @@
 package com.example.smsbackuprestore.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
+import com.example.smsbackuprestore.data.state.DiagnosticLog
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -229,11 +234,27 @@ fun SettingsScreen(
                         Button(
                             onClick = {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                    val intent = Intent(
-                                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                        Uri.parse("package:${context.packageName}")
-                                    )
-                                    allFilesLauncher.launch(intent)
+                                    try {
+                                        val intent = Intent(
+                                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                            Uri.parse("package:${context.packageName}")
+                                        )
+                                        allFilesLauncher.launch(intent)
+                                    } catch (e: Exception) {
+                                        DiagnosticLog.recordError("Settings", "Per-app All Files intent failed, trying fallback", e)
+                                        try {
+                                            allFilesLauncher.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                                        } catch (e2: Exception) {
+                                            DiagnosticLog.recordError("Settings", "Fallback All Files intent failed", e2)
+                                            Toast.makeText(
+                                                context,
+                                                "Open Android Settings -> Apps -> Special access -> All files access",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                    }
+                                } else {
+                                    Toast.makeText(context, "All Files Access is not required on Android 10 or lower", Toast.LENGTH_SHORT).show()
                                 }
                             },
                             modifier = Modifier.weight(1f)
@@ -241,7 +262,14 @@ fun SettingsScreen(
                             Text(if (talkerEngine.hasAllFilesAccess()) "All Files OK" else "Grant All Files")
                         }
                         OutlinedButton(
-                            onClick = { safFolderLauncher.launch(null) },
+                            onClick = {
+                                try {
+                                    safFolderLauncher.launch(null)
+                                } catch (e: Exception) {
+                                    DiagnosticLog.recordError("Settings", "SAF folder picker failed", e)
+                                    Toast.makeText(context, "Unable to open folder picker: ${e.message}", Toast.LENGTH_LONG).show()
+                                }
+                            },
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("Custom SAF Folder")
@@ -398,6 +426,22 @@ fun SettingsScreen(
                             checked = config.biometricEnabled,
                             onCheckedChange = { persistConfig(config.copy(biometricEnabled = it)) }
                         )
+                    }
+                )
+            }
+            item {
+                ListItem(
+                    headlineContent = { Text("Copy Diagnostic Log (Bug Report)") },
+                    supportingContent = { Text("Copies sanitized config, permissions, watermarks, recent health/sync traces, and any crash log to clipboard (token redacted).") },
+                    modifier = Modifier.clickable {
+                        val report = DiagnosticLog.buildReport(
+                            config = config,
+                            watermarks = watermarkStore.readWatermarks(),
+                            storageSummary = "${storageStatus.mode} (${storageStatus.resolvedPathLabel})"
+                        )
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("AIM Mobile Backup Diagnostics", report))
+                        Toast.makeText(context, "Diagnostic report copied to clipboard", Toast.LENGTH_SHORT).show()
                     }
                 )
             }

@@ -181,6 +181,33 @@ class AimCalendarSyncEngineTest {
         assertFalse((res413 as DeltaUploadResult.Rejected).retryable)
     }
 
+    @Test
+    fun checkHealth_malformedUrlOrTokenWithNewline_returnsOfflineWithoutThrowing() {
+        val badUrlResult = engine.checkHealth("http://192.168.4.20:badport", "valid-token")
+        assertTrue(badUrlResult is HealthCheckResult.Offline)
+
+        val newlineTokenResult = engine.checkHealth(server.url("/").toString(), "abc123\ndef456")
+        assertTrue(newlineTokenResult is HealthCheckResult.Offline)
+        assertTrue((newlineTokenResult as HealthCheckResult.Offline).reason.contains("invalid characters"))
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun checkHealth_stripsAccidentalApiV1SuffixFromBaseUrl() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"status":"ok","service":"aim-calendar-receiver","version":"1.0"}""")
+        )
+
+        val fullDeltaUrl = server.url("/api/v1/delta").toString()
+        val result = engine.checkHealth(fullDeltaUrl, "secret-token")
+        assertTrue(result is HealthCheckResult.Online)
+
+        val recorded = server.takeRequest()
+        assertEquals("/api/v1/health", recorded.path)
+    }
+
     private fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 }

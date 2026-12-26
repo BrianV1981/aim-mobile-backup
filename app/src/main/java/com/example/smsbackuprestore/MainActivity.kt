@@ -30,6 +30,10 @@ class MainActivity : FragmentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
 
+    com.example.smsbackuprestore.data.state.DiagnosticLog.installCrashHandler(
+        java.io.File(filesDir, com.example.smsbackuprestore.data.state.SyncConfigStore.STATE_DIR_NAME)
+    )
+
     enableEdgeToEdge()
     setContent {
 
