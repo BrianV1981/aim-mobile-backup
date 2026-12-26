@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -170,29 +171,24 @@ fun DashboardScreen(
                     ),
                     title = {
                         Column {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "A.I.M. MOBILE BACKUP",
-                                    fontFamily = InterFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
-                                    letterSpacing = 0.6.sp,
-                                    color = tokens.textPrimary
-                                )
-                                AimMonospacePill(
-                                    text = "v0.2.0",
-                                    accentColor = tokens.accent
-                                )
-                            }
                             Text(
-                                text = "SOVEREIGN 4-STREAM DELTA SHIPPER",
+                                text = "A.I.M. MOBILE BACKUP",
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                letterSpacing = 0.5.sp,
+                                color = tokens.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "4-STREAM DELTA SHIPPER · v0.2.1",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
-                                letterSpacing = 0.8.sp,
-                                color = tokens.textMuted
+                                letterSpacing = 0.7.sp,
+                                color = tokens.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     },
@@ -208,6 +204,72 @@ fun DashboardScreen(
                         }
                     }
                 )
+            },
+            bottomBar = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(tokens.panel.copy(alpha = 0.96f))
+                        .border(BorderStroke(1.dp, tokens.borderHairline))
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            if (!hasTelemetryPermissions) {
+                                permissionLauncher.launch(requiredPermissions)
+                            } else {
+                                triggerSyncWithOptionalRcsPrompt()
+                            }
+                        },
+                        enabled = !isRunning && (!hasTelemetryPermissions || uiState.config.isReadyForSync),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.accent,
+                            contentColor = tokens.accentFg,
+                            disabledContainerColor = tokens.borderStrong,
+                            disabledContentColor = tokens.textMuted
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Sync,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = when {
+                                isRunning -> "Syncing Delta..."
+                                !hasTelemetryPermissions -> "Grant Read Permissions & Sync"
+                                uiState.config.manualDefaultSmsForRcs && !isHoldingDefaultSms -> "Sync Delta (With RCS Switch)"
+                                else -> "Sync Delta Now"
+                            },
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            maxLines = 1
+                        )
+                    }
+                    val scheduleText = if (uiState.config.autoSyncEnabled) {
+                        "WORKMANAGER: EVERY ${uiState.config.syncIntervalMinutes}M · " +
+                            if (uiState.config.requireUnmeteredWifi) "WI-FI ONLY" else "ANY NETWORK"
+                    } else {
+                        "WORKMANAGER: MANUAL ONLY · ENABLE IN SCHEDULE TAB"
+                    }
+                    Text(
+                        text = scheduleText,
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 10.sp,
+                        color = tokens.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         ) { innerPadding ->
             Column(
@@ -325,9 +387,9 @@ fun DashboardScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             val subtitle = when (val h = uiState.healthState) {
-                                is ReceiverHealthUiState.Online -> "${h.service} v${h.version} · Bearer + Webhook Secret"
+                                is ReceiverHealthUiState.Online -> "${h.service} v${h.version} · Bearer Auth"
                                 is ReceiverHealthUiState.Offline -> h.reason
-                                else -> "POST /api/v1/delta · Two-Phase SHA-256 ACK"
+                                else -> "POST /api/v1/delta · SHA-256 ACK"
                             }
                             Text(
                                 text = subtitle,
@@ -658,62 +720,7 @@ fun DashboardScreen(
                     }
                 }
 
-                // 4. Primary High-Contrast Neon CTA
-                Button(
-                    onClick = {
-                        if (!hasTelemetryPermissions) {
-                            permissionLauncher.launch(requiredPermissions)
-                        } else {
-                            triggerSyncWithOptionalRcsPrompt()
-                        }
-                    },
-                    enabled = !isRunning && (!hasTelemetryPermissions || uiState.config.isReadyForSync),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = tokens.accent,
-                        contentColor = tokens.accentFg,
-                        disabledContainerColor = tokens.borderStrong,
-                        disabledContentColor = tokens.textMuted
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Sync,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = when {
-                            isRunning -> "Syncing Delta..."
-                            !hasTelemetryPermissions -> "Grant Read Permissions & Sync"
-                            uiState.config.manualDefaultSmsForRcs && !isHoldingDefaultSms -> "Sync Delta (With RCS Switch)"
-                            else -> "Sync Delta Now"
-                        },
-                        fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
-                }
-
-                // Schedule Footer Pill
-                val scheduleText = if (uiState.config.autoSyncEnabled) {
-                    "WORKMANAGER: EVERY ${uiState.config.syncIntervalMinutes}M · " +
-                        if (uiState.config.requireUnmeteredWifi) "WI-FI ONLY" else "ANY NETWORK"
-                } else {
-                    "WORKMANAGER: MANUAL ONLY (ENABLE IN SCHEDULE TAB)"
-                }
-                Text(
-                    text = scheduleText,
-                    fontFamily = JetBrainsMonoFamily,
-                    fontSize = 10.sp,
-                    color = tokens.textMuted,
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(bottom = 16.dp)
-                )
+                Spacer(modifier = Modifier.height(8.dp))
             }
         }
     }

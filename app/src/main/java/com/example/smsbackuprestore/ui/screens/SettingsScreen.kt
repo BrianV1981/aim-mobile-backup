@@ -66,6 +66,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -260,6 +261,9 @@ fun SettingsScreen(
                                 fontFamily = InterFontFamily,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                                 color = if (active) tokens.accent else tokens.textSecondary
                             )
                         }
@@ -328,7 +332,7 @@ fun SettingsScreen(
                                 OutlinedTextField(
                                     value = config.deviceId,
                                     onValueChange = { persistConfig(config.copy(deviceId = it), rescheduleWorker = true) },
-                                    label = { Text("Required Device ID Slug (X-AIM-Device-ID)") },
+                                    label = { Text("Device ID (X-AIM-Device-ID)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     placeholder = { Text("dev-phone or prod-primary") },
                                     isError = config.deviceId.isNotBlank() && !deviceIdValid,
                                     supportingText = {
@@ -355,10 +359,11 @@ fun SettingsScreen(
                             AimGlassCard(highlighted = config.manualDefaultSmsForRcs) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Row(
+                                        modifier = Modifier.weight(1f),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
@@ -369,11 +374,13 @@ fun SettingsScreen(
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
-                                            text = "Android-to-Android RCS Access",
+                                            text = "Android-to-Android RCS",
                                             fontFamily = InterFontFamily,
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 14.sp,
-                                            color = tokens.textPrimary
+                                            color = tokens.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     AimMonospacePill(
@@ -491,7 +498,7 @@ fun SettingsScreen(
                                 OutlinedTextField(
                                     value = config.telemetryBaselineCutoffDate,
                                     onValueChange = { persistConfig(config.copy(telemetryBaselineCutoffDate = it)) },
-                                    label = { Text("Messages & Calls Cutoff Date (YYYY-MM-DD)") },
+                                    label = { Text("Messages Cutoff (YYYY-MM-DD)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     placeholder = { Text("e.g. 2026-12-01 (optional)") },
                                     isError = !telemetryCutoffValid,
                                     supportingText = {
@@ -626,7 +633,7 @@ fun SettingsScreen(
                                     OutlinedTextField(
                                         value = config.audioBaselineCutoffDate,
                                         onValueChange = { persistConfig(config.copy(audioBaselineCutoffDate = it)) },
-                                        label = { Text("Audio Baseline Cutoff Date (YYYY-MM-DD)") },
+                                        label = { Text("Audio Cutoff (YYYY-MM-DD)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         placeholder = { Text("e.g. 2026-11-09") },
                                         isError = !audioCutoffValid,
                                         supportingText = {
@@ -833,7 +840,7 @@ fun SettingsScreen(
                                         }
                                 ) {
                                     Text(
-                                        text = "A.I.M. Mobile Backup v0.2.0 · MIT License",
+                                        text = "A.I.M. Mobile Backup v0.2.1 · MIT License",
                                         fontFamily = InterFontFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.sp,
