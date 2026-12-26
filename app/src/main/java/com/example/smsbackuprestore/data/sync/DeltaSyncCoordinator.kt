@@ -4,6 +4,7 @@ import com.example.smsbackuprestore.data.archiver.AudioPayloadItem
 import com.example.smsbackuprestore.data.archiver.DeltaBundleBuilder
 import com.example.smsbackuprestore.data.archiver.DeltaBundleResult
 import com.example.smsbackuprestore.data.extraction.AudioBatchPlan
+import com.example.smsbackuprestore.data.extraction.TalkerAcrDiffPlanner
 import com.example.smsbackuprestore.data.extraction.WatermarkQueryBuilder
 import com.example.smsbackuprestore.data.model.CallLogEntry
 import com.example.smsbackuprestore.data.model.DeltaAckReceipt
@@ -25,7 +26,8 @@ sealed class DeltaSyncRunOutcome {
         val lastReceipt: DeltaAckReceipt,
         val totalCounts: DeltaCounts,
         val totalBytesSent: Long,
-        val remainingAudioFiles: Int
+        val remainingAudioFiles: Int,
+        val hasMoreMms: Boolean = false
     ) : DeltaSyncRunOutcome()
 
     data class Failed(
@@ -74,43 +76,63 @@ class DeltaSyncCoordinator(
         var totalAudio = 0
         var totalBytesSent = 0L
         var remainingAudio = 0
+        var hasMoreMms = false
+
+        val telemetryCutoffMs = TalkerAcrDiffPlanner.parseBaselineCutoffMs(config.telemetryBaselineCutoffDate) ?: 0L
+        val telemetryCutoffSec = telemetryCutoffMs / 1000L
 
         for (batchIndex in 1..maxBatchesPerRun.coerceAtLeast(1)) {
             val currentWatermarks = watermarkStore.readWatermarks()
             val syncedAudioManifest = watermarkStore.readSyncedAudioManifest()
 
-            val smsSinceMs = WatermarkQueryBuilder.computeSmsSinceMs(currentWatermarks.lastSmsTsMs)
-            val mmsSinceSec = WatermarkQueryBuilder.computeMmsSinceSec(currentWatermarks.lastMmsTsSec)
-            val callSinceMs = WatermarkQueryBuilder.computeCallSinceMs(currentWatermarks.lastCallTsMs)
+            val smsSinceMs = maxOf(
+                WatermarkQueryBuilder.computeSmsSinceMs(currentWatermarks.lastSmsTsMs),
+                telemetryCutoffMs
+            )
+            // On continuation MMS batches (batchIndex > 1), advance strictly past lastMmsTsSec
+            // so a dense 5-minute burst of large MMS videos cannot stall chunked catch-up.
+            val rawMmsSinceSec = if (batchIndex > 1 && hasMoreMms) {
+                currentWatermarks.lastMmsTsSec
+            } else {
+                WatermarkQueryBuilder.computeMmsSinceSec(currentWatermarks.lastMmsTsSec)
+            }
+            val mmsSinceSec = maxOf(rawMmsSinceSec, telemetryCutoffSec)
+            val callSinceMs = maxOf(
+                WatermarkQueryBuilder.computeCallSinceMs(currentWatermarks.lastCallTsMs),
+                telemetryCutoffMs
+            )
 
             onStageUpdate(
                 "Scanning streams (batch $batchIndex)",
-                "Querying deltas & planning TalkerACR audio batch..."
+                "Querying deltas & planning media/audio chunk..."
             )
 
             val (audioPlan, audioItems) = planAudioBatch(config, syncedAudioManifest)
             remainingAudio = audioPlan.remainingAfterBatchCount
 
-            // On follow-up audio catch-up batches (> 1), skip re-scanning SMS/MMS/Calls to avoid duplicate overlap work
-            val includeTelemetryStreams = (batchIndex == 1)
+            val includeSmsAndCalls = (batchIndex == 1)
+            val includeMms = (batchIndex == 1) || hasMoreMms
 
             val bundleResult = bundleBuilder.buildBundle(
                 deviceId = config.deviceId,
                 outputDir = stagingDir,
                 currentWatermarks = currentWatermarks,
-                smsFlow = if (includeTelemetryStreams) extractSms(smsSinceMs) else kotlinx.coroutines.flow.emptyFlow(),
-                mmsFlow = if (includeTelemetryStreams) extractMms(mmsSinceSec) else kotlinx.coroutines.flow.emptyFlow(),
-                callFlow = if (includeTelemetryStreams) extractCalls(callSinceMs) else kotlinx.coroutines.flow.emptyFlow(),
+                smsFlow = if (includeSmsAndCalls) extractSms(smsSinceMs) else kotlinx.coroutines.flow.emptyFlow(),
+                mmsFlow = if (includeMms) extractMms(mmsSinceSec) else kotlinx.coroutines.flow.emptyFlow(),
+                callFlow = if (includeSmsAndCalls) extractCalls(callSinceMs) else kotlinx.coroutines.flow.emptyFlow(),
                 includeMmsMedia = config.includeMmsMedia,
                 openMmsPartStream = openMmsPartStream,
+                maxMmsMediaBytes = config.maxMmsMediaBatchBytes,
                 audioItems = audioItems
             )
 
             if (bundleResult is DeltaBundleResult.Empty) {
+                hasMoreMms = false
                 break
             }
 
             val ready = bundleResult as DeltaBundleResult.Ready
+            hasMoreMms = ready.hasMoreMms
             try {
                 onStageUpdate(
                     "Uploading ${ready.bundleId}",
@@ -170,8 +192,8 @@ class DeltaSyncCoordinator(
                 }
             }
 
-            // Continue only if more TalkerACR audio files remain queued for catch-up
-            if (remainingAudio <= 0) {
+            // Continue if more MMS media chunks or TalkerACR audio files remain queued
+            if (!hasMoreMms && remainingAudio <= 0) {
                 break
             }
         }
@@ -188,7 +210,8 @@ class DeltaSyncCoordinator(
                 audio = totalAudio
             ),
             totalBytesSent = totalBytesSent,
-            remainingAudioFiles = remainingAudio
+            remainingAudioFiles = remainingAudio,
+            hasMoreMms = hasMoreMms
         )
     }
 }

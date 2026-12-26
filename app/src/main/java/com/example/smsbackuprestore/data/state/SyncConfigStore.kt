@@ -15,7 +15,12 @@ class SyncConfigStore(private val context: Context) {
             includeMmsMedia = prefs.getBoolean(KEY_INCLUDE_MMS_MEDIA, true),
             includeTalkerAudio = prefs.getBoolean(KEY_INCLUDE_TALKER_AUDIO, true),
             talkerSafTreeUri = prefs.getString(KEY_TALKER_SAF_URI, null)?.takeIf { it.isNotBlank() },
+            telemetryBaselineCutoffDate = prefs.getString(KEY_TELEMETRY_CUTOFF_DATE, "") ?: "",
             audioBaselineCutoffDate = prefs.getString(KEY_AUDIO_CUTOFF_DATE, "") ?: "",
+            maxMmsMediaBatchBytes = prefs.getLong(
+                KEY_MAX_MMS_MEDIA_BATCH_BYTES,
+                DeltaSyncConfig.DEFAULT_MAX_MMS_MEDIA_BATCH_BYTES
+            ),
             maxAudioBatchBytes = prefs.getLong(
                 KEY_MAX_AUDIO_BATCH_BYTES,
                 DeltaSyncConfig.DEFAULT_MAX_AUDIO_BATCH_BYTES
@@ -41,7 +46,9 @@ class SyncConfigStore(private val context: Context) {
             .putBoolean(KEY_INCLUDE_MMS_MEDIA, config.includeMmsMedia)
             .putBoolean(KEY_INCLUDE_TALKER_AUDIO, config.includeTalkerAudio)
             .putString(KEY_TALKER_SAF_URI, config.talkerSafTreeUri ?: "")
+            .putString(KEY_TELEMETRY_CUTOFF_DATE, config.telemetryBaselineCutoffDate.trim())
             .putString(KEY_AUDIO_CUTOFF_DATE, config.audioBaselineCutoffDate.trim())
+            .putLong(KEY_MAX_MMS_MEDIA_BATCH_BYTES, config.maxMmsMediaBatchBytes)
             .putLong(KEY_MAX_AUDIO_BATCH_BYTES, config.maxAudioBatchBytes)
             .putInt(KEY_MAX_AUDIO_BATCH_COUNT, config.maxAudioBatchCount)
             .putBoolean(KEY_AUTO_SYNC_ENABLED, config.autoSyncEnabled)
@@ -68,7 +75,9 @@ class SyncConfigStore(private val context: Context) {
         private const val KEY_INCLUDE_MMS_MEDIA = "include_mms_media"
         private const val KEY_INCLUDE_TALKER_AUDIO = "include_talker_audio"
         private const val KEY_TALKER_SAF_URI = "talker_saf_tree_uri"
+        private const val KEY_TELEMETRY_CUTOFF_DATE = "telemetry_baseline_cutoff_date"
         private const val KEY_AUDIO_CUTOFF_DATE = "audio_baseline_cutoff_date"
+        private const val KEY_MAX_MMS_MEDIA_BATCH_BYTES = "max_mms_media_batch_bytes"
         private const val KEY_MAX_AUDIO_BATCH_BYTES = "max_audio_batch_bytes"
         private const val KEY_MAX_AUDIO_BATCH_COUNT = "max_audio_batch_count"
         private const val KEY_AUTO_SYNC_ENABLED = "auto_backup_enabled"

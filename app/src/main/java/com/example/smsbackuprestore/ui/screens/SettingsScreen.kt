@@ -115,6 +115,8 @@ fun SettingsScreen(
     }
 
     val deviceIdValid = DeviceIdValidator.isValid(config.deviceId)
+    val telemetryCutoffValid = config.telemetryBaselineCutoffDate.isBlank() ||
+        TalkerAcrDiffPlanner.parseBaselineCutoffMs(config.telemetryBaselineCutoffDate) != null
     val cutoffValid = config.audioBaselineCutoffDate.isBlank() ||
         TalkerAcrDiffPlanner.parseBaselineCutoffMs(config.audioBaselineCutoffDate) != null
 
@@ -211,7 +213,7 @@ fun SettingsScreen(
             item {
                 ListItem(
                     headlineContent = { Text("Include Binary MMS Media") },
-                    supportingContent = { Text("Streams raw images/videos into media/ ZIP entries (eliminates 33% Base64 XML bloat).") },
+                    supportingContent = { Text("Streams raw images/videos into media/ ZIP entries (eliminates 33% Base64 XML bloat). Auto-chunked under 250 MB.") },
                     trailingContent = {
                         Switch(
                             checked = config.includeMmsMedia,
@@ -219,6 +221,45 @@ fun SettingsScreen(
                         )
                     }
                 )
+            }
+            item {
+                OutlinedTextField(
+                    value = config.telemetryBaselineCutoffDate,
+                    onValueChange = { persistConfig(config.copy(telemetryBaselineCutoffDate = it)) },
+                    label = { Text("Messages & Calls Cutoff Date (YYYY-MM-DD)") },
+                    placeholder = { Text("e.g. 2026-12-01 (optional)") },
+                    isError = !telemetryCutoffValid,
+                    supportingText = {
+                        Text(
+                            if (telemetryCutoffValid) {
+                                "Optional start date for first SMS/MMS/Call sync so years of already-backed-up MMS media aren't re-uploaded."
+                            } else {
+                                "Use ISO format YYYY-MM-DD (or leave blank for full chunked catch-up)."
+                            }
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+            if (config.includeMmsMedia) {
+                item {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        Text("Max MMS Media per Delta ZIP", style = MaterialTheme.typography.bodyMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(40L, 80L, 120L).forEach { mb ->
+                                val bytes = mb * 1024L * 1024L
+                                FilterChip(
+                                    selected = config.maxMmsMediaBatchBytes == bytes,
+                                    onClick = { persistConfig(config.copy(maxMmsMediaBatchBytes = bytes)) },
+                                    label = { Text("$mb MB") }
+                                )
+                            }
+                        }
+                    }
+                }
             }
             item {
                 ListItem(

@@ -315,8 +315,9 @@ fun DashboardScreen(
                                 Text("Two-Phase SHA-256 ACK Verified", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             }
                             Text(
-                                text = "Bundle: ${state.bundleId}\nSHA-256: ${state.sha256Short}... • ${formatBytes(state.bytesSent)}\nShipped: ${state.counts.sms} SMS, ${state.counts.mms} MMS (${state.counts.media} media), ${state.counts.calls} calls, ${state.counts.audio} audio" +
-                                    if (state.remainingAudioFiles > 0) "\n${state.remainingAudioFiles} audio files queued for next batch" else "",
+                                text = "Batches: ${state.batchesSent} • Last: ${state.bundleId}\nSHA-256: ${state.sha256Short}... • ${formatBytes(state.bytesSent)}\nShipped: ${state.counts.sms} SMS, ${state.counts.mms} MMS (${state.counts.media} media), ${state.counts.calls} calls, ${state.counts.audio} audio" +
+                                    (if (state.hasMoreMms) "\nMore MMS media queued — tap Sync Delta Now to continue" else "") +
+                                    (if (state.remainingAudioFiles > 0) "\n${state.remainingAudioFiles} audio files queued for next batch" else ""),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontFamily = FontFamily.Monospace
                             )

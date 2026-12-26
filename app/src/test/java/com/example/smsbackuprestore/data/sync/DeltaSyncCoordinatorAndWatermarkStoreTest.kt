@@ -182,4 +182,127 @@ class DeltaSyncCoordinatorAndWatermarkStoreTest {
         assertEquals(0L, store.readWatermarks().lastSmsTsMs)
         assertEquals(0, stagingDir.listFiles()?.size ?: 0)
     }
+
+    @Test
+    fun mmsMediaByteBudget_chunksLargeHistoryAcrossSequentialAckedBatches() = runTest {
+        val stateDir = tempFolder.newFolder("state_mms_chunk")
+        val stagingDir = tempFolder.newFolder("staging_mms_chunk")
+        val store = WatermarkStore(stateDir)
+        val coordinator = DeltaSyncCoordinator(store, DeltaBundleBuilder(), AimCalendarSyncEngine())
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val bundleId = request.getHeader("X-AIM-Bundle-ID") ?: ""
+                val deviceId = request.getHeader("X-AIM-Device-ID") ?: ""
+                val bodyBytes = request.body.readByteArray()
+                val actualSha = MessageDigest.getInstance("SHA-256")
+                    .digest(bodyBytes)
+                    .joinToString("") { "%02x".format(it) }
+                return MockResponse().setResponseCode(200).setBody(
+                    """{"status":"accepted","bundle_id":"$bundleId","device_id":"$deviceId","sha256":"$actualSha","bytes_received":${bodyBytes.size},"duplicate":false,"received_at":"2026-12-26T12:00:05Z"}"""
+                )
+            }
+        }
+
+        val allMms = listOf(
+            MmsMessage(
+                mmsId = "1",
+                address = "+1555",
+                date = 1_766_100_000_000L,
+                msgBox = 1,
+                read = 1,
+                dateSent = 0L,
+                locked = 0,
+                parts = listOf(com.example.smsbackuprestore.data.model.MmsPart("p1", "image/jpeg", "a.jpg", null, "uri://1"))
+            ),
+            MmsMessage(
+                mmsId = "2",
+                address = "+1555",
+                date = 1_766_200_000_000L,
+                msgBox = 1,
+                read = 1,
+                dateSent = 0L,
+                locked = 0,
+                parts = listOf(com.example.smsbackuprestore.data.model.MmsPart("p2", "image/jpeg", "b.jpg", null, "uri://2"))
+            ),
+            MmsMessage(
+                mmsId = "3",
+                address = "+1555",
+                date = 1_766_300_000_000L,
+                msgBox = 1,
+                read = 1,
+                dateSent = 0L,
+                locked = 0,
+                parts = listOf(com.example.smsbackuprestore.data.model.MmsPart("p3", "image/jpeg", "c.jpg", null, "uri://3"))
+            )
+        )
+
+        val config = DeltaSyncConfig(
+            serverUrl = server.url("/").toString(),
+            authToken = "valid-token",
+            deviceId = "dev-phone",
+            maxMmsMediaBatchBytes = 1_500L // Each media is 1,000 bytes -> batch 1 takes [1, 2] (2,000 >= 1,500), batch 2 takes [3]
+        )
+
+        val outcome = coordinator.runDeltaSync(
+            config = config,
+            stagingDir = stagingDir,
+            extractSms = { emptyFlow() },
+            extractMms = { sinceSec ->
+                kotlinx.coroutines.flow.flow {
+                    allMms.filter { (it.date / 1000L) > sinceSec }.forEach { emit(it) }
+                }
+            },
+            extractCalls = { emptyFlow() },
+            openMmsPartStream = { ByteArrayInputStream(ByteArray(1_000) { 42 }) },
+            planAudioBatch = { _, manifest ->
+                TalkerAcrDiffPlanner.planNextBatch(emptyList(), manifest) to emptyList()
+            }
+        )
+
+        assertTrue(outcome is DeltaSyncRunOutcome.Synced)
+        val synced = outcome as DeltaSyncRunOutcome.Synced
+        assertEquals(2, synced.batchesSent)
+        assertEquals(3, synced.totalCounts.mms)
+        assertEquals(3, synced.totalCounts.media)
+        assertEquals(false, synced.hasMoreMms)
+        assertEquals(1_766_300_000L, store.readWatermarks().lastMmsTsSec)
+    }
+
+    @Test
+    fun telemetryBaselineCutoffDate_filtersInitialSyncWindow() = runTest {
+        val stateDir = tempFolder.newFolder("state_cutoff")
+        val stagingDir = tempFolder.newFolder("staging_cutoff")
+        val store = WatermarkStore(stateDir)
+        val coordinator = DeltaSyncCoordinator(store, DeltaBundleBuilder(), AimCalendarSyncEngine())
+
+        var capturedSmsSinceMs = -1L
+        var capturedMmsSinceSec = -1L
+        var capturedCallSinceMs = -1L
+
+        val config = DeltaSyncConfig(
+            serverUrl = server.url("/").toString(),
+            authToken = "valid-token",
+            deviceId = "dev-phone",
+            telemetryBaselineCutoffDate = "2026-12-20"
+        )
+
+        val outcome = coordinator.runDeltaSync(
+            config = config,
+            stagingDir = stagingDir,
+            extractSms = { sinceMs -> capturedSmsSinceMs = sinceMs; emptyFlow() },
+            extractMms = { sinceSec -> capturedMmsSinceSec = sinceSec; emptyFlow() },
+            extractCalls = { sinceMs -> capturedCallSinceMs = sinceMs; emptyFlow() },
+            openMmsPartStream = { null },
+            planAudioBatch = { _, manifest ->
+                TalkerAcrDiffPlanner.planNextBatch(emptyList(), manifest) to emptyList()
+            }
+        )
+
+        val expectedCutoffMs = TalkerAcrDiffPlanner.parseBaselineCutoffMs("2026-12-20")!!
+        assertTrue(outcome is DeltaSyncRunOutcome.UpToDate)
+        assertEquals(expectedCutoffMs, capturedSmsSinceMs)
+        assertEquals(expectedCutoffMs / 1000L, capturedMmsSinceSec)
+        assertEquals(expectedCutoffMs, capturedCallSinceMs)
+    }
 }

@@ -50,7 +50,8 @@ sealed class DeltaSyncUiState {
         val sha256Short: String,
         val bytesSent: Long,
         val counts: DeltaCounts,
-        val remainingAudioFiles: Int
+        val remainingAudioFiles: Int,
+        val hasMoreMms: Boolean = false
     ) : DeltaSyncUiState()
     data class Error(val message: String) : DeltaSyncUiState()
 }
@@ -223,7 +224,8 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
                     sha256Short = outcome.lastReceipt.sha256.take(12),
                     bytesSent = outcome.totalBytesSent,
                     counts = outcome.totalCounts,
-                    remainingAudioFiles = outcome.remainingAudioFiles
+                    remainingAudioFiles = outcome.remainingAudioFiles,
+                    hasMoreMms = outcome.hasMoreMms
                 )
                 is DeltaSyncRunOutcome.Failed -> DeltaSyncUiState.Error(outcome.reason)
             }

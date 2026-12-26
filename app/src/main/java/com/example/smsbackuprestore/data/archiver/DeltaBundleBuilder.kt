@@ -5,6 +5,7 @@ import com.example.smsbackuprestore.data.model.CallLogEntry
 import com.example.smsbackuprestore.data.model.DeltaCounts
 import com.example.smsbackuprestore.data.model.DeltaManifest
 import com.example.smsbackuprestore.data.model.DeltaQueryWindow
+import com.example.smsbackuprestore.data.model.DeltaSyncConfig
 import com.example.smsbackuprestore.data.model.DeltaWatermarksPayload
 import com.example.smsbackuprestore.data.model.DeviceIdValidator
 import com.example.smsbackuprestore.data.model.MmsMessage
@@ -13,6 +14,7 @@ import com.example.smsbackuprestore.data.model.SyncWatermarks
 import com.example.smsbackuprestore.data.model.SyncedAudioEntry
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.BufferedOutputStream
@@ -49,7 +51,8 @@ sealed class DeltaBundleResult {
         val createdAtIso: String,
         val manifest: DeltaManifest,
         val candidateWatermarks: DeltaWatermarksPayload,
-        val shippedAudioEntries: List<SyncedAudioEntry>
+        val shippedAudioEntries: List<SyncedAudioEntry>,
+        val hasMoreMms: Boolean = false
     ) : DeltaBundleResult()
 }
 
@@ -76,6 +79,7 @@ class DeltaBundleBuilder {
         callFlow: Flow<CallLogEntry> = emptyFlow(),
         includeMmsMedia: Boolean = true,
         openMmsPartStream: (String) -> InputStream? = { null },
+        maxMmsMediaBytes: Long = DeltaSyncConfig.DEFAULT_MAX_MMS_MEDIA_BATCH_BYTES,
         audioItems: List<AudioPayloadItem> = emptyList(),
         nowEpochMs: Long = System.currentTimeMillis()
     ): DeltaBundleResult {
@@ -99,7 +103,10 @@ class DeltaBundleBuilder {
         var smsCount = 0
         var mmsCount = 0
         var mediaCount = 0
+        var mediaBytesWritten = 0L
+        var hasMoreMms = false
         var callCount = 0
+        val effectiveMaxMmsMediaBytes = maxMmsMediaBytes.coerceAtLeast(1L)
 
         var smsMaxTsMs = currentWatermarks.lastSmsTsMs
         var mmsMaxTsSec = currentWatermarks.lastMmsTsSec
@@ -129,36 +136,46 @@ class DeltaBundleBuilder {
                                 }
                             }
 
-                            mmsFlow.collect { mms ->
-                                val mediaMap = linkedMapOf<String, String>()
-                                if (includeMmsMedia) {
-                                    for (part in mms.parts) {
-                                        if (DeltaXmlSerializer.isBinaryMediaPart(part)) {
-                                            val dataUri = part.dataUri ?: continue
-                                            val candidatePath = DeltaXmlSerializer.buildMediaZipPath(mms.mmsId, part)
-                                            val uniquePath = ensureUniqueZipPath(candidatePath, usedZipPaths)
-                                            val wrote = writeStreamEntryIfReadable(zos, uniquePath) {
-                                                openMmsPartStream(dataUri)
-                                            }
-                                            if (wrote) {
-                                                usedZipPaths.add(uniquePath)
-                                                mediaMap[part.partId] = uniquePath
-                                                mediaCount++
+                            mmsFlow
+                                .takeWhile {
+                                    if (includeMmsMedia && mmsCount > 0 && mediaBytesWritten >= effectiveMaxMmsMediaBytes) {
+                                        hasMoreMms = true
+                                        false
+                                    } else {
+                                        true
+                                    }
+                                }
+                                .collect { mms ->
+                                    val mediaMap = linkedMapOf<String, String>()
+                                    if (includeMmsMedia) {
+                                        for (part in mms.parts) {
+                                            if (DeltaXmlSerializer.isBinaryMediaPart(part)) {
+                                                val dataUri = part.dataUri ?: continue
+                                                val candidatePath = DeltaXmlSerializer.buildMediaZipPath(mms.mmsId, part)
+                                                val uniquePath = ensureUniqueZipPath(candidatePath, usedZipPaths)
+                                                val bytesCopied = writeStreamEntryIfReadable(zos, uniquePath) {
+                                                    openMmsPartStream(dataUri)
+                                                }
+                                                if (bytesCopied >= 0L) {
+                                                    usedZipPaths.add(uniquePath)
+                                                    mediaMap[part.partId] = uniquePath
+                                                    mediaCount++
+                                                    mediaBytesWritten += bytesCopied
+                                                }
                                             }
                                         }
                                     }
-                                }
 
-                                smsOut.write(
-                                    DeltaXmlSerializer.serializeMms(mms, mediaMap)
-                                        .toByteArray(StandardCharsets.UTF_8)
-                                )
-                                mmsCount++
-                                val mmsDateSec = WatermarkQueryBuilder.normalizeMmsDateToSec(mms.date)
-                                if (mmsDateSec > mmsMaxTsSec) {
-                                    mmsMaxTsSec = mmsDateSec
+                                    smsOut.write(
+                                        DeltaXmlSerializer.serializeMms(mms, mediaMap)
+                                            .toByteArray(StandardCharsets.UTF_8)
+                                    )
+                                    mmsCount++
+                                    val mmsDateSec = WatermarkQueryBuilder.normalizeMmsDateToSec(mms.date)
+                                    if (mmsDateSec > mmsMaxTsSec) {
+                                        mmsMaxTsSec = mmsDateSec
+                                    }
                                 }
-                            }
                         }
 
                         if (smsCount + mmsCount > 0) {
@@ -195,8 +212,8 @@ class DeltaBundleBuilder {
                             val safeAudioPath = normalizeAndValidateRelativeZipPath(audio.relativePath)
                             if (safeAudioPath in usedZipPaths) continue
 
-                            val wroteAudio = writeStreamEntryIfReadable(zos, safeAudioPath, audio.openAudioStream)
-                            if (wroteAudio) {
+                            val audioBytesCopied = writeStreamEntryIfReadable(zos, safeAudioPath, audio.openAudioStream)
+                            if (audioBytesCopied >= 0L) {
                                 usedZipPaths.add(safeAudioPath)
                                 shippedAudioPaths.add(safeAudioPath)
                                 shippedAudioEntries.add(
@@ -212,7 +229,7 @@ class DeltaBundleBuilder {
                                 val sidecarPath = audio.sidecarRelativePath?.let { normalizeAndValidateRelativeZipPath(it) }
                                 val sidecarOpener = audio.openSidecarStream
                                 if (sidecarPath != null && sidecarOpener != null && sidecarPath !in usedZipPaths) {
-                                    if (writeStreamEntryIfReadable(zos, sidecarPath, sidecarOpener)) {
+                                    if (writeStreamEntryIfReadable(zos, sidecarPath, sidecarOpener) >= 0L) {
                                         usedZipPaths.add(sidecarPath)
                                     }
                                 }
@@ -307,7 +324,8 @@ class DeltaBundleBuilder {
                 createdAtIso = createdAtIso,
                 manifest = manifest,
                 candidateWatermarks = candidateWatermarks,
-                shippedAudioEntries = shippedAudioEntries
+                shippedAudioEntries = shippedAudioEntries,
+                hasMoreMms = hasMoreMms
             )
         } catch (t: Throwable) {
             if (zipFile.exists()) zipFile.delete()
@@ -318,29 +336,38 @@ class DeltaBundleBuilder {
         }
     }
 
+    /**
+     * Streams an entry into the ZIP and returns bytes copied, or -1L if the stream could not be opened/read.
+     */
     private fun writeStreamEntryIfReadable(
         zos: ZipOutputStream,
         zipEntryPath: String,
         openStream: () -> InputStream?
-    ): Boolean {
+    ): Long {
         val input = try {
             openStream()
         } catch (_: Exception) {
             null
-        } ?: return false
+        } ?: return -1L
 
         return try {
+            var copied = 0L
             input.use { stream ->
                 zos.putNextEntry(ZipEntry(zipEntryPath))
                 try {
-                    stream.copyTo(zos, IO_BUFFER_SIZE)
+                    val buffer = ByteArray(IO_BUFFER_SIZE)
+                    var read: Int
+                    while (stream.read(buffer).also { read = it } != -1) {
+                        zos.write(buffer, 0, read)
+                        copied += read
+                    }
                 } finally {
                     zos.closeEntry()
                 }
             }
-            true
+            copied
         } catch (_: Exception) {
-            false
+            -1L
         }
     }
 

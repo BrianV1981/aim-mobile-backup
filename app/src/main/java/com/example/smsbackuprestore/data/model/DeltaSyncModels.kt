@@ -22,7 +22,9 @@ data class DeltaSyncConfig(
     val includeMmsMedia: Boolean = true,
     val includeTalkerAudio: Boolean = true,
     val talkerSafTreeUri: String? = null,
+    val telemetryBaselineCutoffDate: String = "",
     val audioBaselineCutoffDate: String = "",
+    val maxMmsMediaBatchBytes: Long = DEFAULT_MAX_MMS_MEDIA_BATCH_BYTES,
     val maxAudioBatchBytes: Long = DEFAULT_MAX_AUDIO_BATCH_BYTES,
     val maxAudioBatchCount: Int = DEFAULT_MAX_AUDIO_BATCH_COUNT,
     val autoSyncEnabled: Boolean = false,
@@ -51,6 +53,7 @@ data class DeltaSyncConfig(
         get() = validationErrors().isEmpty()
 
     companion object {
+        const val DEFAULT_MAX_MMS_MEDIA_BATCH_BYTES = 80L * 1024L * 1024L // 80 MB (safe headroom below 250 MB HTTP 413)
         const val DEFAULT_MAX_AUDIO_BATCH_BYTES = 50L * 1024L * 1024L // 50 MB
         const val MAX_SINGLE_AUDIO_ITEM_BYTES = 200L * 1024L * 1024L // Guard below server 250 MB HTTP 413
         const val DEFAULT_MAX_AUDIO_BATCH_COUNT = 200
