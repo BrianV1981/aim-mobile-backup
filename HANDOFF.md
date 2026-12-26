@@ -1,8 +1,8 @@
 # A.I.M. Mobile Backup (`aim-mobile-backup`) — Engineering Handoff
 
-> **Updated:** 2026-12-26T07:28:00-05:00
-> **Updated by:** Antigravity (`1a024aa9-bd63-4b78-8d6b-ad43bdcbb587` from `Ad-Free SMS Backup & Restore`)
-> **Priority Mission:** Execute Issue #1 — Build v1 A.I.M. Delta Sync 4-Stream Tailscale/LAN Shipper (`POST /api/v1/delta` -> `aim-calendar:8765`)
+> **Updated:** 2026-12-26T13:02:00-05:00
+> **Updated by:** Antigravity (`566f27cc-77f0-4ea6-add6-4fdf5e35c964`)
+> **Priority Mission:** Execute Locked Phased Roadmap — Issue #2 (`v0.3.0`: History Ledger + In-App User Guide & `ⓘ` Bubbles + Reliability) → Issue #3 (`v0.4.0`: Pluggable `SyncDestination` Core + Cloudflare/LAN Failover + WebDAV/S3) → Issue #4 (`v0.5.0`: Pure-REST OAuth PKCE Cloud Connectors + Optional Encryption)
 > **Operator:** Brian (`@BrianV1981`)
 
 ---
@@ -14,16 +14,22 @@
 | `1a024aa9` | Seeded clean Android Kotlin/Compose base from `Ad-Free SMS Backup & Restore @ c5eb5b1` (`applicationId = "com.aim.mobilebackup"`, MIT `LICENSE`, clean UTF-8 `.gitignore`) | ✅ RESOLVED |
 | `1a024aa9` | Negotiated v1 HTTP/Tailscale Delta Sync wire contract (`port 8765`, `POST /api/v1/delta`, two-phase SHA-256 ACK, `X-AIM-Device-ID` isolation) with live `aim-calendar` agent via A-Mail (`thr_df59dce21ea7`) | ✅ RESOLVED |
 | `1a024aa9` | Locked architectural decisions (dual `MANAGE_EXTERNAL_STORAGE` + SAF TalkerACR storage, dual `Authorization: Bearer` + `Aim-Connect-Webhook-Secret` headers), indexed LanceDB (`.\aim.ps1 index`), verified `.\gradlew.bat testDebugUnitTest`, published `BrianV1981/aim-mobile-backup`, and migrated parent Issue #24 -> Issue #1 | ✅ RESOLVED |
+| `566f27cc` | Dispatched `aim-calendar` via A-Mail (`20261226T124211210569Z_be0aa041`, delivered via WSL2 `amail pulse`); `aim-calendar` promoted Issues #25–#28 (`f6c2a54`, `65/65` pytest green) and brought `aim-receiver.service` live on `0.0.0.0:8765` | ✅ RESOLVED |
+| `566f27cc` | Completed & promoted Issue #1 (`6ec590c`, `v0.1.0`): stripped Play Services/Drive & Restore bloat, built 4-stream watermark extractors (dual-scale MMS), streaming binary `DeltaBundleBuilder`, dual-mode `TalkerAcrSyncEngine`, two-phase SHA-256 `AimCalendarSyncEngine`, standalone `WorkManager`, and TDD + `MockWebServer` unit test suite | ✅ RESOLVED |
+| `566f27cc` | Field-hardened `v0.1.0 → v0.1.4` on live Samsung Galaxy S23 (`dev-phone`, `7a87bb8`, `e8d65b2`, `9d6a4a6`, `19c39ff`, `ca8baab`): versioned APK output, `DiagnosticLog` + crash capture, `androidx.fragment:fragment-ktx:1.8.6` 32-bit `requestCode` fix, `80 MB` MMS media chunking + `Messages Cutoff Date`, and 0-byte idle short-circuit (`23/23` tests green) | ✅ RESOLVED |
+| `566f27cc` | Shipped `v0.2.0 → v0.2.1` (`f082425`, `ce63f78`, 0 warnings): ported `aim-connect` V4 Emerald Matrix 4-theme design system (`Emerald`/`OLED`/`Light`/`Navy`, offline Inter + JetBrains Mono, 40dp grid + aurora, 2×2 stream grid, 4-tab Settings, sticky Sync bar) + dual Restricted RCS unlock (Option A temp `ROLE_SMS` + Option B ADB) | ✅ RESOLVED |
+| `566f27cc` | Empirically verified end-to-end on Brian's S23 (`dev-phone`) over Home Wi-Fi (`192.168.4.20:8765` after Hyper-V firewall rule): 25 verified delta bundles (`1.3 GB` chunked, `has_base64=False`, 0-byte idle proven, zero leftover handset temp ZIPs, `prod-primary` untouched), paired Wireless ADB (`Wireless-ADB`), unlocked `READ_RESTRICTED_MESSAGES: allow` capturing 17 encrypted 1-on-1 RCS texts from `2026-12-26`, and opened Roadmap Issues #2, #3, #4 | ✅ RESOLVED |
 
 ---
 
 ## 1. PROJECT IDENTITY
-**A.I.M. Mobile Backup** (`https://github.com/BrianV1981/aim-mobile-backup`, package `com.aim.mobilebackup`) is an MIT-licensed, sideloaded Android 14/15 background telemetry shipper built in 100% Kotlin and Jetpack Compose. It pushes tiny, zero-deletion daily incremental diffs (`~5–30 MB/day`) across 4 handset streams (SMS, binary MMS media, Call Logs, and `TalkerACR` call recordings) directly over Home Wi-Fi / Tailscale to [`aim-calendar`](https://github.com/BrianV1981/aim-calendar) (`http://<host>:8765/api/v1/delta`).
+**A.I.M. Mobile Backup** (`https://github.com/BrianV1981/aim-mobile-backup`, package `com.aim.mobilebackup`, currently **`v0.2.1` @ `ce63f78`**, `23/23` unit tests green, 0 Kotlin warnings) is an MIT-licensed, sideloaded Android 14/15 sovereign 4-stream incremental delta shipper built in 100% Kotlin and Jetpack Compose using the `aim-connect` V4 Emerald Matrix design system.
 
-This repository was intentionally split out of `Ad-Free SMS Backup & Restore` (GPLv3 consumer Google Play Store app) so `aim-mobile-backup` has **zero Google Play Store policy restrictions**, **zero Google Drive / Play Services OAuth bloat**, and full freedom to ship `TalkerACR` `.amr` recordings and integrate directly with `aim-calendar`.
+Its core 4-stream delta engine (SMS, raw binary MMS media, Call Logs, TalkerACR `.amr` + `.props/*.json`, plus unlocked Restricted RCS) is **empirically proven end-to-end** against [`aim-calendar`](https://github.com/BrianV1981/aim-calendar) (`aim-receiver.service` on `192.168.4.20:8765`). Operator Brian has now locked in the strategic vision to evolve `aim-mobile-backup` into the **do-it-all open-source sovereign backup juggernaut** via clean, phased architecture (Issues **#2 → #3 → #4**) while keeping **zero Google Play Services SDK bloat** and explicitly excluding `"Ask A.I.M."` scope creep.
 
 ### Your Knowledge Base
 - `.\memory-wiki\index.md`
+- `.\memory-wiki\pages\sovereign_roadmap_and_ui_v2.md`
 - `.\memory-wiki\pages\architecture_and_origin.md`
 - `.\memory-wiki\pages\aim_calendar_wire_contract_v1.md`
 - `.\memory-wiki\pages\android_storage_and_os_constraints.md`
@@ -31,116 +37,116 @@ This repository was intentionally split out of `Ad-Free SMS Backup & Restore` (G
 
 ---
 
-## 2. YOUR MISSION: BUILD V1 A.I.M. DELTA SYNC SHIPPER & COORDINATE WITH `aim-calendar`
-Transform the seeded full-snapshot consumer codebase into a rock-solid, TDD-verified **4-Stream Incremental Delta Shipper** matching `aim-calendar`'s v1 wire contract (`memory-wiki/pages/aim_calendar_wire_contract_v1.md`).
+## 2. YOUR MISSION: EXECUTE PHASED ROADMAP (ISSUES #2 → #3 → #4)
+Execute the Operator-approved 3-milestone roadmap cleanly in atomic GitOps worktrees (`.\aim.ps1 fix <issue_id>` → TDD `testDebugUnitTest` + `assembleDebug` → `..\..\aim.ps1 promote`), keeping the UI cohesive with the Emerald Matrix design system (no feature slap-on!).
 
 ### Execution Queue (in order)
 
-#### 1️⃣ Coordinate `aim-calendar` Receiver (`core/ingest_receiver.py`) via A-Mail
-**Problem:** `aim-mobile-backup` (`origin` on GitHub + Issue #1) is ready, while `aim-calendar` (`tmux:aim-calendar`) is waiting on an Operator-approved A-Mail dispatch to open its server-side issue and implement `core/ingest_receiver.py` on TCP `8765`.
-**Fix:** Once Operator approves starting execution, dispatch `aim-calendar` via `amail send --from aim-mobile-backup --to aim-calendar --reply-to aim-mobile-backup --operator-approved --wake` confirming the locked v1 contract (`Authorization: Bearer <token>` + `Aim-Connect-Webhook-Secret` accepted).
-**Key files:** `.\AGENTS.md`, `.\memory-wiki\pages\aim_calendar_wire_contract_v1.md`
+#### 1️⃣ Issue #2 (`v0.3.0`) — Sync History Ledger, Built-In User Guide & `ⓘ` Info Bubbles, and Background Reliability
+**Problem:** Users need full audit visibility into every past sync/failure, clear in-app education (including Cloudflare Tunnel `100 MB` upload limits, Tailscale, and Restricted RCS), and guardrails so Samsung One UI never silently stalls `WorkManager`.
+**Fix:** Inside `.\aim.ps1 fix 2`:
+1. Build atomic **`SyncHistoryStore`** (`sync_history.json`, bounded 200-entry ring buffer capturing timestamp, trigger `Manual|Scheduled`, `bundle_id`, verified `SHA-256`, bytes, duration ms, 4-stream counts, outcome `Synced|UpToDate|Failed`, error message) + Emerald Matrix **Sync History** screen/route accessible from Dashboard & Settings.
+2. Create **`docs/USER_GUIDE.md`** in repo AND an offline **Sovereign User Guide** sheet/screen inside Settings covering Home LAN (WSL2 Hyper-V firewall), Tailscale, **Cloudflare Tunnel (`100 MB` Free/Pro cap → `40 MB` MMS / `25–50 MB` Audio)**, Restricted RCS (`Option A` vs `Option B` ADB), and TalkerACR cutoffs; add sleek **`ⓘ` info bubbles** beside technical fields across Settings.
+3. Add **Background Failure Alert Notification** (`BackupWorker` fires an Android notification only on failure; declare `POST_NOTIFICATIONS`) + **1-tap Samsung/Android Battery Optimization Exemption Check** (`PowerManager.isIgnoringBatteryOptimizations`) inside **Settings → Schedule**.
+4. Unit-test `SyncHistoryStore` + coordinator history recording, bump to **`v0.3.0`**, build `aim-mobile-backup-v0.3.0-debug.apk`, and promote.
+**Key files:** `.\app\src\main\java\com\example\smsbackuprestore\data\state\`, `.\app\src\main\java\com\example\smsbackuprestore\data\sync\DeltaSyncCoordinator.kt`, `.\app\src\main\java\com\example\smsbackuprestore\worker\BackupWorker.kt`, `.\app\src\main\java\com\example\smsbackuprestore\ui\screens\SettingsScreen.kt`, `.\app\src\main\java\com\example\smsbackuprestore\ui\screens\DashboardScreen.kt`, `.\docs\USER_GUIDE.md`
 
-#### 2️⃣ De-Bloat Legacy Consumer Google Drive / Broken Restore Code
-**Problem:** The seeded code still carries Google Play Services / Drive OAuth dependencies, `DriveSyncEngine.kt`, a broken `RestoreOrchestrator.kt` (`val hash = "-"`), `ROLE_SMS` dummy manifest components, and a `BackupWorker.kt` that aborts whenever Google Drive is not signed in.
-**Fix:** Inside a GitOps worktree (`.\aim.ps1 fix 1` or atomic sub-issues), strip Google Drive / Google Sign-In dependencies from `app/build.gradle.kts`, remove `DriveSyncEngine.kt` and broken consumer Restore UI/orchestrator, and remove `ROLE_SMS` dummy manifest receivers/services so the app is purely a clean read-only shipper (`READ_SMS`, `READ_CALL_LOG`, `READ_CONTACTS`, `INTERNET`, `MANAGE_EXTERNAL_STORAGE`).
-**Key files:** `.\app\build.gradle.kts`, `.\app\src\main\AndroidManifest.xml`, `.\app\src\main\java\com\example\smsbackuprestore\worker\BackupWorker.kt`
+#### 2️⃣ Issue #3 (`v0.4.0`) — Pluggable `SyncDestination` Core, LAN/Cloudflare Failover & Universal Self-Hosted Targets
+**Problem:** Transport is currently tied to a single HTTP URL (`AimCalendarSyncEngine`), with no automatic LAN → Tailscale/Cloudflare failover, no Cloudflare Access service-token headers, and no WebDAV/S3 support.
+**Fix:** Inside `.\aim.ps1 fix 3`:
+1. Define clean **`SyncDestination`** interface (`id`, `name`, `type`, `testHealth()`, `uploadBundle(bundle, sha256Hex)`) and refactor `DeltaSyncCoordinator` to ship through it (reusing all watermark, cutoff, chunking, 0-byte idle, and history ledger logic).
+2. Upgrade **`AimHttpDestination`**: add optional **Secondary / Remote Failover URL** (try fast LAN with short connect timeout first, auto-failover to Tailscale/Cloudflare URL off-site) + optional **Cloudflare Access headers** (`CF-Access-Client-Id`, `CF-Access-Client-Secret`).
+3. Implement pure-OkHttp **`WebDavDestination`** (Nextcloud, Synology NAS, OwnCloud) and **`S3CompatibleDestination`** (AWS SigV4 `PUT` for Cloudflare R2, Backblaze B2, MinIO, S3) with full `MockWebServer` unit tests.
+4. Optionally generalize Stream 4 into **Multi-Folder Custom Harvester** (watch arbitrary local/SAF folders with file-type filter + cutoff + chunking).
+5. Bump to **`v0.4.0`** and promote.
+**Key files:** `.\app\src\main\java\com\example\smsbackuprestore\data\sync\`, `.\app\src\main\java\com\example\smsbackuprestore\data\model\DeltaSyncModels.kt`, `.\app\src\main\java\com\example\smsbackuprestore\ui\screens\SettingsScreen.kt`
 
-#### 3️⃣ Watermark-Gated Incremental Extractors & Binary MMS Delta Archiver (Streams 1–3)
-**Problem:** `SmsExtractionEngine`, `MmsExtractionEngine`, and `CallLogExtractionEngine` currently dump 100% of device history on every run, and `BackupOrchestrator` Base64-encodes MMS media inside `messages.xml` (+33% bloat).
-**Fix:** Add `sinceTimestamp` watermark parameters (with `-5 minute` self-healing overlap buffer; watch `Telephony.Mms.DATE` **seconds vs. milliseconds**!) to all 3 extractors. Build `DeltaBundleBuilder` producing `delta_<device>_<YYYYMMDDTHHMMSSZ>.zip` containing `manifest.json`, `sms/sms_delta.xml` (`<smses>` with `<part ... file="media/<filename>" />`), `calls/calls_delta.xml`, and raw binary `media/<filename>` entries.
-**Key files:** `.\app\src\main\java\com\example\smsbackuprestore\data\extraction\SmsExtractionEngine.kt`, `.\app\src\main\java\com\example\smsbackuprestore\data\extraction\MmsExtractionEngine.kt`, `.\app\src\main\java\com\example\smsbackuprestore\data\extraction\CallLogExtractionEngine.kt`, `.\app\src\main\java\com\example\smsbackuprestore\data\archiver\BackupOrchestrator.kt`
-
-#### 4️⃣ Stream 4: Dual-Mode `TalkerAcrSyncEngine` with Baseline Cutoff & Batch Chunking
-**Problem:** `aim-calendar`'s TalkerACR audio horizon is stuck at `2026-11-10` (46+ days behind) due to TalkerACR's cloud paywall, while the phone holds `15,000+` historical `.amr` files.
-**Fix:** Build `TalkerAcrSyncEngine.kt` supporting **both** `MANAGE_EXTERNAL_STORAGE` auto-detect (`/storage/emulated/0/TalkerACR/All` fast `< 50 ms` `java.io.File` scan) as primary **and** optional SAF `DocumentsContract` custom-folder picker override. Filter against `synced_audio_manifest.json` **and** a configurable baseline cutoff date (e.g., `2026-11-09` so the 15,000 already-diarized 2023–2026 files are not re-uploaded!), capping each delta ZIP batch safely below `50–100 MB`.
-**Key files:** `.\app\src\main\java\com\example\smsbackuprestore\data\extraction\` (new `TalkerAcrSyncEngine.kt`)
-
-#### 5️⃣ Two-Phase SHA-256 `AimCalendarSyncEngine` (`GET /api/v1/health` & `POST /api/v1/delta`)
-**Problem:** `AimConnectSyncEngine.kt` currently posts `multipart/form-data` to `/api/upload` and ignores response payload integrity.
-**Fix:** Upgrade `AimConnectSyncEngine.kt` (or `AimCalendarSyncEngine.kt`) to compute the ZIP's lowercase 64-hex SHA-256, stream raw `application/zip` to `POST /api/v1/delta` sending **both** `Authorization: Bearer <token>` and `Aim-Connect-Webhook-Secret: <token>` alongside `X-AIM-Device-ID`, `X-AIM-Bundle-ID`, and `X-AIM-SHA256`, parse the JSON receipt, and advance watermarks + `synced_audio_manifest.json` **only** when `HTTP 200` returns matching `sha256` and `bundle_id`.
-**Key files:** `.\app\src\main\java\com\example\smsbackuprestore\data\sync\AimConnectSyncEngine.kt`
-
-#### 6️⃣ Standalone `WorkManager` Scheduler & Sovereign Telemetry Compose UI
-**Problem:** `SettingsScreen.kt` gates scheduled backups on Google Drive sign-in, and `DashboardScreen.kt` is designed around manual full-snapshot Backup/Restore.
-**Fix:** Redesign `DashboardScreen.kt` and `SettingsScreen.kt` for A.I.M. Delta Sync: Server URL (`http://<tailscale-ip>:8765`), Token, **Device ID slug** (required, e.g., `dev-phone`), TalkerACR storage access grant + optional SAF custom folder + baseline date cutoff, `"Test Receiver Health"` (`GET /api/v1/health`), `"Sync Delta Now"`, live per-stream watermark/horizon cards, and standalone `WorkManager` periodic sync (every 15m–6h on Wi-Fi/Tailscale + battery-not-low).
-**Key files:** `.\app\src\main\java\com\example\smsbackuprestore\ui\screens\DashboardScreen.kt`, `.\app\src\main\java\com\example\smsbackuprestore\ui\screens\SettingsScreen.kt`, `.\app\src\main\java\com\example\smsbackuprestore\ui\viewmodel\BackupViewModel.kt`
+#### 3️⃣ Issue #4 (`v0.5.0`) — Pure-REST OAuth 2.0 PKCE Cloud Connectors (Google Drive, Dropbox, OneDrive) + Optional Encryption
+**Problem:** Operator wants `aim-mobile-backup` to serve as the complete open-source juggernaut capable of backing up to consumer clouds too — **without** re-introducing heavy Google Play Services SDK bloat (`play-services-auth` / `google-api-services-drive`).
+**Fix:** Inside `.\aim.ps1 fix 4`:
+1. Build a clean, Play-Services-free **OAuth 2.0 PKCE** flow (`CustomTabs` / redirect) with token refresh persistence.
+2. Implement pure-OkHttp REST connectors behind `SyncDestination`: **`GoogleDriveDestination`** (Drive API v3 resumable upload), **`DropboxDestination`** (API v2 upload/session), and **`OneDriveDestination`** (Microsoft Graph upload session), all unit-tested via `MockWebServer`.
+3. Add optional per-destination **AES-256-GCM** client-side envelope encryption (with pure-JVM round-trip unit tests) for untrusted consumer clouds, keeping raw unencrypted ZIPs default for trusted self-hosted `aim-calendar` endpoints.
+4. Bump to **`v0.5.0`** and promote.
+**Key files:** `.\app\src\main\java\com\example\smsbackuprestore\data\sync\`, `.\app\src\main\java\com\example\smsbackuprestore\data\crypto\`
 
 ---
 
 ## 3. DETAILED ANALYSIS / BREAKDOWN
 
-### Live `aim-calendar` Counterpart Status (from A-Mail `thr_df59dce21ea7`)
-- `aim-calendar` (`tmux:aim-calendar`, `~/aim-calendar`, `main @ 6378e1b`, `51/51` pytest green) is **online** in WSL2.
-- Current production horizons in `aim-calendar`:
-  - Call Logs: `2026-12-25` (`calls-20261225054502.xml`)
-  - SMS/MMS: `2026-12-02` (`sms-20261202045641.xml` — 24 days behind)
-  - TalkerACR Audio: `2026-11-10` (`15,060` `.amr` on disk, `11,622/11,622` Golden calls diarized + LanceDB vectorized — 46 days behind)
-- `core/ingest_receiver.py` on port `8765` is planned in `aim-calendar/HANDOFF.md` (§2/§7) and `aim-calendar` is standing by to open its GitHub issue and implement `core/ingest_receiver.py` to the exact v1 contract in `memory-wiki/pages/aim_calendar_wire_contract_v1.md` as soon as the Operator gives the greenlight.
+### Live Environment & Verified Hardware State (`2026-12-26`)
+- **`aim-calendar` Server (`aim-receiver.service`):** Live & running in WSL2 (`0.0.0.0:8765`, `f6c2a54`, `65/65` pytest green, LAN `http://192.168.4.20:8765`, Hyper-V Firewall rule `AIMDeltaReceiver8765` open for `-Profile Any`).
+- **Brian's Galaxy S23 (`dev-phone`, `SM_S911U`):**
+  - Running **`v0.2.1`** (`ce63f78`), paired via Wireless ADB (`Wireless-ADB`, note port changes if Wireless Debugging toggles).
+  - `READ_RESTRICTED_MESSAGES: allow` active; 25 verified bundles landed in `~/aim-calendar/conversations/delta_inbox/dev-phone/` (`1.3 GB` chunked + `17` encrypted 1-on-1 RCS messages from `2026-12-26`). `prod-primary` inbox is 100% untouched.
+- **Wife's Business Phone (`prod-primary` — Ready Whenever Brian Requests Cutover):**
+  - Target config: `Receiver Base URL = http://192.168.4.20:8765` (or Cloudflare/Tailscale), `Device ID = prod-primary`, `Messages Cutoff = 2026-12-01` (24-day SMS/MMS gap), `Audio Cutoff = 2026-11-09` (46-day TalkerACR gap, skipping 15,000+ already-diarized historical `.amr` files), `Grant All Files`, `Periodic Sync = 1h–3h`, plus optional 1-time `adb shell appops set com.aim.mobilebackup READ_RESTRICTED_MESSAGES allow`.
 
-### Why `Telephony.Mms.DATE` Needs Special Care
-- `Telephony.Sms.DATE` and `CallLog.Calls.DATE` store **milliseconds** (`13 digits`).
-- `Telephony.Mms.DATE` stores **seconds** (`10 digits`) in SQLite, even though `MmsExtractionEngine.kt:55` multiplies `< 10_000_000_000L` values by `1000L` after reading the cursor.
-- Therefore, SQLite `selection = "${Telephony.Mms.DATE} > ?"` MUST compare in **seconds** (or handle dual-scale explicitly: `(date < 10000000000 AND date > ?) OR (date >= 10000000000 AND date > ?)` — dual-scale SQLite predicate is immune to vendor quirks!).
+### Explicit Scope Boundaries (Locked by Operator `2026-12-26`)
+- **IN SCOPE:** Clean phased execution of Issues #2 (`v0.3.0`), #3 (`v0.4.0`), and #4 (`v0.5.0`) using Emerald Matrix UI components (`AimGlassCard`, `AimMonospacePill`, `AimSectionLabel`, `AimThemeSwatchGrid`, Inter + JetBrains Mono).
+- **OUT OF SCOPE:** **"Ask A.I.M."** mobile RAG/chat tab is explicitly deferred as scope creep (`aim-connect` owns the AI terminal/RAG UI). Never re-add `play-services-auth` or Google Play Services SDK dependencies.
 
 ---
 
 ## 4. IMPLEMENTATION STRATEGY
-1. **Align with Operator on Turn 1** (remember the **YOLO Restraint Mandate** if Operator opens with a question!). Confirm whether to immediately dispatch `aim-calendar` in parallel (`core/ingest_receiver.py`) and start **Issue #1** (`.\aim.ps1 fix 1`).
-2. **Strict GitOps Worktrees (`.\aim.ps1 fix <id>` -> `..\..\aim.ps1 promote`):**
-   - Never edit Kotlin/Gradle files on `main`.
-   - Break the implementation into clean, atomic issues/worktrees (e.g., Issue 1: De-bloat Drive/Restore & clean permissions; Issue 2: Watermark extractors + binary MMS Delta ZIP builder + unit tests; Issue 3: `TalkerAcrSyncEngine` + baseline cutoff/chunking + unit tests; Issue 4: Two-phase SHA-256 `AimCalendarSyncEngine` + `WorkManager` + Compose UI).
-3. **TDD First (`.\gradlew.bat testDebugUnitTest`):**
-   - Extract pure-JVM testable classes for `WatermarkStore`, `DeltaManifestBuilder`, `XmlDeltaSerializer`, `TalkerAcrDiffPlanner`, and `AimCalendarSyncEngine` (tested against `okhttp3.mockwebserver.MockWebServer` verifying `200` valid SHA-256 advances watermark, while `200` mismatched SHA-256 or `500` leaves watermark untouched!).
+1. **Align with Operator on Turn 1** (observe **YOLO Restraint Mandate** if Brian opens with a question!). Confirm whether to kick off **Issue #2 (`v0.3.0`)** immediately (`.\aim.ps1 fix 2`) or perform `prod-primary` cutover first.
+2. **Strict Atomic GitOps Worktrees (`.\aim.ps1 fix <id>` → `..\..\aim.ps1 promote`):**
+   - Never edit Kotlin/Gradle files directly on `main`.
+   - Always run `.\gradlew.bat --stop` inside the worktree before `..\..\aim.ps1 promote` so Windows file handles don't block worktree removal.
+   - Always copy the freshly built `aim-mobile-backup-v<X.Y.Z>-debug.apk` to root `app/build/outputs/apk/debug/` (removing the old versioned APK) before tearing down the worktree, and if Wireless ADB is connected, offer `adb install -r` straight to Brian's S23.
+3. **Pure-JVM TDD + `MockWebServer` First:**
+   - Keep storage/serialization/signing/networking logic in pure JVM classes (zero Android Context required in unit tests) and verify with `$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"; .\gradlew.bat testDebugUnitTest assembleDebug --console=plain` (0 failures, 0 warnings).
 
 ---
 
 ## 5. THE CRITICAL TRAPS & WARNINGS
 > **⚠️ EPISTEMIC / OPERATIONAL WARNINGS**
-> 1. **PRODUCTION ISOLATION (`X-AIM-Device-ID`) IS SACRED:** `aim-calendar` holds live production Daily Notes (`2,093+` notes, `154,612+` LanceDB rows). **NEVER** allow default or unconfigured dev builds to push under a production device ID. Require explicit user entry of `Device ID` (e.g., `dev-phone`) before enabling sync!
-> 2. **NEVER EDIT KOTLIN WITH POWERSHELL DOUBLE-QUOTED STRINGS (`"@ ... "@`):** PowerShell evaluates `${variable}` inside `"@ ... "@` as empty strings, silently corrupting Kotlin string templates (this exact mistake broke `RestoreOrchestrator.kt` and `DashboardScreen.kt` in the parent repo). Always use `edit_file` / `write_file`.
-> 3. **15,000+ HISTORICAL `.amr` FLOOD HAZARD:** If `TalkerAcrSyncEngine` runs against a phone with 3 years of `TalkerACR/All/*.amr` without a baseline date cutoff (e.g., `2026-11-09`) or batch size limit, it will attempt to zip gigabytes of already-diarized audio on first run. Always enforce **both** a configurable `Audio Baseline Cutoff Date` and a per-bundle byte/count cap (`<= 50 MB` per ZIP).
-> 4. **CROSS-OS A-MAIL (`OMIT --wake` ON REPLIES TO WINDOWS SIDECAR):** When messaging `aim-calendar` (WSL2 `driver=tmux`), pass `--wake` + `--operator-approved`. Remind `aim-calendar` in your body to **omit `--wake`** when replying to `aim-mobile-backup` (`driver=agy-desktop-sidecar` on Windows 11).
-> 5. **GRADLE `ANDROID_HOME` IN WORKTREES:** Root `local.properties` is gitignored, so freshly spawned `workspace/issue-*` worktrees won't inherit `local.properties`. Always prefix Gradle invocations in worktrees with `$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"; .\gradlew.bat testDebugUnitTest`.
-> 6. **NO BARE `python3` ON WINDOWS & NO POLLING TIMERS:** Use `.\aim.ps1` (or `.\joshua_os\venv\Scripts\python.exe`), never bare `python3` (`rc=9009` Store stub). Do not set recurring background polling timers; use `amail wait` or native async task completion.
+> 1. **PRODUCTION ISOLATION (`X-AIM-Device-ID`) IS SACRED:** `aim-calendar` holds live production Daily Notes (`2,093+` notes, `154,612+` LanceDB rows). **NEVER** default `deviceId` to `prod-primary` or push dev tests under production IDs.
+> 2. **KEEP `androidx.fragment:fragment-ktx:1.8.6` PINNED:** `biometric:1.1.0` pulls ancient transitive `fragment:1.2.5`, which crashes all Compose `rememberLauncherForActivityResult` launchers with `IllegalArgumentException: Can only use lower 16 bits for requestCode`. Never remove `androidx-fragment-ktx`!
+> 3. **KOTLIN NESTED BLOCK COMMENTS (`/*` IN KDOC):** Writing `.props/*.json` inside `/** ... */` opens a nested Kotlin block comment and breaks compilation. Never put `/*` inside KDoc!
+> 4. **SINGLE-LINE PILLS & 1-LINE TEXT FIELD LABELS:** Always keep `maxLines = 1, softWrap = false` on `AimMonospacePill`, give sibling `Row` titles `Modifier.weight(1f)`, and keep `OutlinedTextField` floating labels short (1 line) so Samsung One UI font scaling never squishes pills or clips notches.
+> 5. **CLOUDFLARE `100 MB` EDGE UPLOAD CAP & `15,000+` `.amr` FLOOD:** Cloudflare Free/Pro rejects `> 100 MB` bodies (`HTTP 413`). Always preserve configurable MMS (`40/80/120 MB`) & Audio (`25/50/100 MB`) chunking plus baseline cutoff dates.
+> 6. **WINDOWS WORKTREE GRADLE & POWERSHELL TRAPS:** Always prefix Gradle in worktrees with `$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"`, stop the Gradle daemon (`.\gradlew.bat --stop`) before `promote`, NEVER edit `.kt` files via PowerShell double-quoted here-strings (`@" ... "@`), and NEVER invoke bare `python3` on Windows (`rc=9009` stub — use `.\aim.ps1`).
+> 7. **CROSS-OS A-MAIL:** Sending from Windows to WSL2 `tmux` peers requires `wsl bash -lc "amail pulse --agent <target> --json"` after `amail send` (Windows host returns `HOST_MISMATCH` on `--wake`); remind WSL2 peers to **omit `--wake`** when replying to `aim-mobile-backup` (`agy-desktop-sidecar`).
 
 ---
 
 ## 6. KEY PATHS
-- **Project Root:** `.`
+- **Project Root:** `<repo-root>`
 - **Constitution & Rules:** `.\AGENTS.md`
 - **J.O.S.H.U.A. CLI Launcher (Windows):** `.\aim.ps1`
-- **Memory Wiki Index:** `.\memory-wiki\index.md`
-- **Wire Contract v1 Spec:** `.\memory-wiki\pages\aim_calendar_wire_contract_v1.md`
-- **Gradle App Config:** `.\app\build.gradle.kts`
+- **Memory Wiki:** `.\memory-wiki\index.md`, `.\memory-wiki\pages\sovereign_roadmap_and_ui_v2.md`, `.\memory-wiki\pages\aim_calendar_wire_contract_v1.md`, `.\memory-wiki\pages\android_storage_and_os_constraints.md`
+- **Latest Built APK:** `.\app\build\outputs\apk\debug\aim-mobile-backup-v0.2.1-debug.apk`
+- **Gradle & Version Catalog:** `.\app\build.gradle.kts`, `.\gradle\libs.versions.toml`
 - **Android Manifest:** `.\app\src\main\AndroidManifest.xml`
-- **Extraction Engines:** `.\app\src\main\java\com\example\smsbackuprestore\data\extraction\`
-- **Archiver / Orchestrator:** `.\app\src\main\java\com\example\smsbackuprestore\data\archiver\BackupOrchestrator.kt`
-- **HTTP Sync Engine:** `.\app\src\main\java\com\example\smsbackuprestore\data\sync\AimConnectSyncEngine.kt`
-- **Background Worker:** `.\app\src\main\java\com\example\smsbackuprestore\worker\BackupWorker.kt`
-- **Compose Screens:** `.\app\src\main\java\com\example\smsbackuprestore\ui\screens\`
+- **Models & State:** `.\app\src\main\java\com\example\smsbackuprestore\data\model\DeltaSyncModels.kt`, `.\app\src\main\java\com\example\smsbackuprestore\data\state\WatermarkStore.kt`, `SyncConfigStore.kt`, `DiagnosticLog.kt`
+- **Extractors & Archiver:** `.\app\src\main\java\com\example\smsbackuprestore\data\extraction\` (`WatermarkQueryBuilder.kt`, `SmsExtractionEngine.kt`, `MmsExtractionEngine.kt`, `CallLogExtractionEngine.kt`, `TalkerAcrDiffPlanner.kt`, `TalkerAcrSyncEngine.kt`), `.\app\src\main\java\com\example\smsbackuprestore\data\archiver\` (`DeltaXmlSerializer.kt`, `DeltaBundleBuilder.kt`)
+- **Transport & Coordinator:** `.\app\src\main\java\com\example\smsbackuprestore\data\sync\` (`AimCalendarSyncEngine.kt`, `DeltaSyncCoordinator.kt`)
+- **RCS Role Helper & Worker:** `.\app\src\main\java\com\example\smsbackuprestore\rcs\RcsRoleStubs.kt`, `.\app\src\main\java\com\example\smsbackuprestore\worker\` (`BackupWorker.kt`, `WorkManagerHelper.kt`)
+- **Emerald Matrix UI:** `.\app\src\main\java\com\example\smsbackuprestore\ui\theme\Theme.kt`, `.\app\src\main\java\com\example\smsbackuprestore\ui\components\AimComponents.kt`, `.\app\src\main\java\com\example\smsbackuprestore\ui\screens\` (`DashboardScreen.kt`, `SettingsScreen.kt`), `.\app\src\main\java\com\example\smsbackuprestore\ui\viewmodel\BackupViewModel.kt`
+- **Unit Test Suite (23/23 passing):** `.\app\src\test\java\com\example\smsbackuprestore\`
 
 ---
 
 ## 7. THE FULL PICTURE / WHAT COMES AFTER
-1. **End-to-End LAN/Tailscale Verification (`dev-phone` -> `aim-calendar:8765`):** Verify `< 50 MB` daily delta pushes land in `conversations/delta_inbox/dev-phone/` with verified SHA-256 receipts and survive app swipe-kill + Samsung reboot.
-2. **Production Cutover (`prod-primary`):** Catch up the `2026-12-02` SMS/MMS gap and `2026-11-10` TalkerACR audio gap cleanly over Wi-Fi/Tailscale, retiring Google Drive monolithic XML exports (`CAL-012`).
-3. **Phase 2 UX Bonus (`"Ask A.I.M."` Tab):** Add a read-only Compose search tab querying `aim-calendar`'s `talker_cartridge.lance` hybrid RAG endpoint over Tailscale for instant mobile lookup of past customer quotes, MMS photos, and call transcripts.
-4. **Parent Repo Cleanup (`Ad-Free SMS Backup & Restore`):** Close/migrate Issue #24 in `BrianV1981/Ad-Free-SMS-Backup-Restore` pointing to `aim-mobile-backup` so the parent repo remains a pure GPLv3 Play Store app.
+1. **Milestone `v0.3.0` (Issue #2):** Sync History Ledger + Offline/Repo User Guide (`docs/USER_GUIDE.md`) + `ⓘ` info bubbles + Failure Alert Notifications + Samsung Battery Exemption Check.
+2. **Milestone `v0.4.0` (Issue #3):** Pluggable `SyncDestination` core + LAN-to-Remote (Tailscale/Cloudflare) failover + `CF-Access-*` headers + pure-OkHttp WebDAV & S3-Compatible connectors + optional multi-folder custom harvester.
+3. **Milestone `v0.5.0` (Issue #4):** Pure-OkHttp OAuth 2.0 PKCE connectors for Google Drive, Dropbox, and OneDrive + optional AES-256-GCM client-side encryption for untrusted clouds.
+4. **Production Cutover (`prod-primary`):** Sideload onto Brian's wife's business phone (`Device ID = prod-primary`, `Messages Cutoff = 2026-12-01`, `Audio Cutoff = 2026-11-09`, `READ_RESTRICTED_MESSAGES allow`) to permanently close `aim-calendar`'s `2026-12-02` SMS/MMS and `2026-11-10` TalkerACR audio gaps.
+5. **Parent Repo Cleanup (`Ad-Free SMS Backup & Restore`):** Close/migrate parent Issue #24 pointing to `aim-mobile-backup` once Brian is ready.
 
 ---
 
 ## 8. OPERATOR PREFERENCES
-- **Direct, concise, zero fluff.** Lead with actions/findings; end every response in `aim-mobile-backup` with the `🔊` Spoken Summary block mandated in `AGENTS.md` §1.
+- **Direct, concise, zero fluff.** Lead with actions/findings; end every response in `aim-mobile-backup` with the `🔊` Spoken Summary block mandated in `AGENTS.md` §1 (1–2 sentences for routine updates; expanded when explaining options/architecture).
 - **YOLO Restraint Mandate:** When Brian asks a question or discusses architecture, answer and **STOP**—never modify files or dispatch peers unprompted.
-- **Strict GitOps + Empirical TDD:** Every code/config change goes through a GitHub/local issue + `workspace/` worktree (`.\aim.ps1 fix` -> `.\gradlew.bat testDebugUnitTest` -> `..\..\aim.ps1 promote`) with surgical `git add <file>` staging (`memory-wiki/` and `HANDOFF.md` commit directly to `main`).
-- **Custom Header & Explicit UX Explanations:** Brian likes clear in-app Settings explanations for self-hosted A.I.M. endpoints and clean, scoped secret authentication.
+- **No Feature Slap-On:** Keep UI clean, tabbed, and aligned with `aim-connect` V4 Emerald Matrix (`Inter` + `JetBrains Mono`, 4 themes, contextual `ⓘ` explanations instead of cluttered walls of text).
+- **Strict GitOps + Empirical TDD:** Every code/config change goes through a GitHub issue + `workspace/` worktree (`.\aim.ps1 fix <id>` → `.\gradlew.bat testDebugUnitTest assembleDebug` → `..\..\aim.ps1 promote`) with surgical `git add <file>` staging (`memory-wiki/` and `HANDOFF.md` commit directly to `main`).
+- **Wireless ADB Installs:** Brian's S23 supports Wireless Debugging — once paired, push new versioned APKs directly via `adb install -r` so he doesn't have to copy APKs over USB.
 
 ---
 
 ## 9. IMMEDIATE NEXT STEPS
-1. Run `.\aim.ps1 doctor` and read `HANDOFF.md` + `memory-wiki/pages/aim_calendar_wire_contract_v1.md`.
-2. Verify A-Mail registration (`amail agents --check`; already registered as `aim-mobile-backup` using `agy-desktop-sidecar`).
-3. Check GitHub Issue #1 (`gh issue view 1`) and await Operator Brian's go-ahead to:
-   - Dispatch `aim-calendar` via A-Mail (`--operator-approved --wake`) to open its ticket and build `core/ingest_receiver.py` (`port 8765`), and
-   - Spawn `.\aim.ps1 fix 1` to de-bloat Google Drive/Restore and implement the v1 4-stream Delta Sync engine with TDD unit tests.
+1. Run `.\aim.ps1 doctor`, `git status -sb`, and `gh issue list` to verify clean `main` (`ce63f78` + handoff commit) and Issues #2, #3, #4 open.
+2. Read `memory-wiki/pages/sovereign_roadmap_and_ui_v2.md` and `gh issue view 2`.
+3. Confirm with Operator Brian (respecting YOLO Restraint if he asks a question!) whether to launch immediately into **Issue #2 (`.\aim.ps1 fix 2`, `v0.3.0`)** — Sync History Ledger, Built-In User Guide + `docs/USER_GUIDE.md` + `ⓘ` info bubbles, failure alerts, and Samsung battery check — and then continue sequentially through **Issue #3 (`v0.4.0`)** and **Issue #4 (`v0.5.0`)**.
