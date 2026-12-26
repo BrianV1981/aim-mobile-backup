@@ -133,7 +133,7 @@ fun UserGuideScreen(
                     )
                 }
 
-                AimSectionLabel("3 · Failover, Cloudflare Zero Trust, WebDAV & S3/R2")
+                AimSectionLabel("3 · Failover, Cloudflare & Cloud Targets")
                 AimGlassCard(highlighted = true) {
                     GuideTitleText("Automatic LAN → Remote Failover")
                     Spacer(modifier = Modifier.height(4.dp))
@@ -180,7 +180,7 @@ fun UserGuideScreen(
                     )
                 }
 
-                AimSectionLabel("6 · Instant Auto-Upload, Custom Schedule & Samsung Reliability")
+                AimSectionLabel("6 · Instant Sync, Schedule & Reliability")
                 AimGlassCard {
                     GuideBodyText(
                         "• Instant Auto-Upload: Enable 'Upload on New Call or Text' in Schedule to arm Android's native ContentUriTrigger watcher. A 30s debounce lets TalkerACR finish saving .amr/.props audio and bundles rapid texts together.\n" +

@@ -61,6 +61,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -330,11 +331,15 @@ fun SettingsScreen(
                     }
                 }
 
-                // Tab Body
+                // Tab Body — always resets scroll to top when switching Settings tabs
+                val tabScrollState = rememberScrollState()
+                LaunchedEffect(selectedTabIdx) {
+                    tabScrollState.scrollTo(0)
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(tabScrollState)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -342,68 +347,50 @@ fun SettingsScreen(
                         SettingsTab.RECEIVER -> {
                             AimSectionLabel("Sync Destination · Pluggable Core")
                             AimGlassCard {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    listOf(
-                                        SyncDestinationType.AIM_HTTP to "A.I.M. HTTP",
-                                        SyncDestinationType.WEBDAV to "WebDAV",
-                                        SyncDestinationType.S3 to "S3 / R2"
-                                    ).forEach { (destType, label) ->
-                                        val selected = config.destinationType == destType
-                                        FilterChip(
-                                            selected = selected,
-                                            onClick = {
-                                                persistConfig(
-                                                    config.copy(destinationType = destType),
-                                                    rescheduleWorker = true
-                                                )
-                                            },
-                                            label = {
-                                                Text(
-                                                    text = label,
-                                                    fontFamily = JetBrainsMonoFamily,
-                                                    fontSize = 11.sp,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                            },
-                                            colors = chipColors,
-                                            modifier = Modifier.weight(1f)
-                                        )
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        listOf(
+                                            SyncDestinationType.AIM_HTTP to "A.I.M. API",
+                                            SyncDestinationType.WEBDAV to "WebDAV",
+                                            SyncDestinationType.S3 to "S3 / R2"
+                                        ).forEach { (destType, label) ->
+                                            DestinationSelectorPill(
+                                                label = label,
+                                                selected = config.destinationType == destType,
+                                                onClick = {
+                                                    persistConfig(
+                                                        config.copy(destinationType = destType),
+                                                        rescheduleWorker = true
+                                                    )
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
                                     }
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    listOf(
-                                        SyncDestinationType.GOOGLE_DRIVE to "GDrive",
-                                        SyncDestinationType.DROPBOX to "Dropbox",
-                                        SyncDestinationType.ONEDRIVE to "OneDrive"
-                                    ).forEach { (destType, label) ->
-                                        val selected = config.destinationType == destType
-                                        FilterChip(
-                                            selected = selected,
-                                            onClick = {
-                                                persistConfig(
-                                                    config.copy(destinationType = destType),
-                                                    rescheduleWorker = true
-                                                )
-                                            },
-                                            label = {
-                                                Text(
-                                                    text = label,
-                                                    fontFamily = JetBrainsMonoFamily,
-                                                    fontSize = 11.sp,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                            },
-                                            colors = chipColors,
-                                            modifier = Modifier.weight(1f)
-                                        )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        listOf(
+                                            SyncDestinationType.GOOGLE_DRIVE to "GDrive",
+                                            SyncDestinationType.DROPBOX to "Dropbox",
+                                            SyncDestinationType.ONEDRIVE to "OneDrive"
+                                        ).forEach { (destType, label) ->
+                                            DestinationSelectorPill(
+                                                label = label,
+                                                selected = config.destinationType == destType,
+                                                onClick = {
+                                                    persistConfig(
+                                                        config.copy(destinationType = destType),
+                                                        rescheduleWorker = true
+                                                    )
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
                                     }
                                 }
 
@@ -670,7 +657,7 @@ fun SettingsScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                text = "${provider.displayName} (OAuth PKCE)",
+                                                text = "${provider.displayName} PKCE",
                                                 fontFamily = InterFontFamily,
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontSize = 14.sp,
@@ -854,7 +841,7 @@ fun SettingsScreen(
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
-                                            text = "AES-256-GCM Envelope",
+                                            text = "AES-256-GCM",
                                             fontFamily = InterFontFamily,
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 13.sp,
@@ -995,7 +982,7 @@ fun SettingsScreen(
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
-                                            text = "Android-to-Android RCS",
+                                            text = "Restricted RCS",
                                             fontFamily = InterFontFamily,
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 14.sp,
@@ -1373,7 +1360,7 @@ fun SettingsScreen(
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
-                                            text = "New Call / Text Trigger",
+                                            text = "Instant Auto-Sync",
                                             fontFamily = InterFontFamily,
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 14.sp,
@@ -1859,9 +1846,10 @@ fun SettingsScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "Open Sovereign User Guide (Offline)",
+                                        text = "Sovereign User Guide",
                                         fontFamily = InterFontFamily,
                                         fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
                                         color = tokens.textPrimary
                                     )
                                 }
@@ -1880,9 +1868,10 @@ fun SettingsScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "Open Sync History Ledger",
+                                        text = "Sync History Ledger",
                                         fontFamily = InterFontFamily,
                                         fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
                                         color = tokens.textPrimary
                                     )
                                 }
@@ -1938,9 +1927,10 @@ fun SettingsScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "Copy Diagnostic Log (Bug Report)",
+                                        text = "Copy Diagnostic Report",
                                         fontFamily = InterFontFamily,
                                         fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
                                         color = tokens.textPrimary
                                     )
                                 }
@@ -1980,7 +1970,7 @@ fun SettingsScreen(
                                         }
                                 ) {
                                     Text(
-                                        text = "A.I.M. Mobile Backup v0.5.1 · MIT License",
+                                        text = "A.I.M. Mobile Backup v0.5.2 · MIT License",
                                         fontFamily = InterFontFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.sp,
@@ -2039,6 +2029,40 @@ fun SettingsScreen(
                     Text("Cancel", color = tokens.textPrimary)
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun DestinationSelectorPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalAimTokens.current
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) tokens.cardActive else tokens.input)
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) tokens.accent.copy(alpha = 0.7f) else tokens.borderStrong,
+                shape = RoundedCornerShape(10.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            fontFamily = JetBrainsMonoFamily,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            fontSize = 11.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            color = if (selected) tokens.accent else tokens.textSecondary
         )
     }
 }
