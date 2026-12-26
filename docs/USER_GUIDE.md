@@ -1,4 +1,4 @@
-# A.I.M. Mobile Backup — Sovereign User Guide (`v0.4.0`)
+# A.I.M. Mobile Backup — Sovereign User Guide (`v0.5.0`)
 
 **A.I.M. Mobile Backup** (`com.aim.mobilebackup`) is a 100% read-only, sideloaded Android 14/15 incremental delta shipper for [`aim-calendar`](https://github.com/BrianV1981/aim-calendar). It streams **SMS**, **raw binary MMS media**, **Call Logs**, and **TalkerACR call recordings** (`*.amr` + `.props/*.json`) in small verified ZIP bundles without Google Play Services, cloud OAuth bloat, or ever modifying or deleting handset data.
 
@@ -43,6 +43,11 @@ Ideal if you expose `aim-receiver` over HTTPS via `cloudflared` without running 
 Switch destination type at the top of **Settings → Receiver**:
 - **WebDAV (Nextcloud, Synology NAS, OwnCloud):** Automatically ensures `<baseUrl>/<device_id>/` via `MKCOL` and streams ZIPs via `PUT` (Basic Auth with Username + App Password, or Bearer Auth when Username is blank).
 - **S3 / R2 (Cloudflare R2, Backblaze B2, MinIO, Wasabi, AWS S3):** Pure-OkHttp AWS SigV4 (`AWS4-HMAC-SHA256`) signing using the exact precomputed `SHA-256` of each ZIP as `x-amz-content-sha256` for end-to-end cryptographic verification (use `Region = auto` for Cloudflare R2).
+
+### Option E — Pure-REST OAuth 2.0 PKCE Clouds (Google Drive, Dropbox, OneDrive) & AES-256-GCM Encryption
+- **Zero Google Play Services:** Uses RFC 7636 OAuth 2.0 PKCE (`S256`) via your system browser with redirect URI `com.aim.mobilebackup://oauth2redirect` — works on sideloaded Android and de-Googled / GrapheneOS phones.
+- **Connectors:** Google Drive API v3 resumable uploads (`drive.file`), Dropbox API v2 single-shot + chunked `upload_session`, and OneDrive Microsoft Graph AppFolder `createUploadSession`.
+- **Optional AES-256-GCM Client-Side Encryption (`AIMENC1`):** Enable **Encrypt Uploads Before Shipping** in **Settings → Receiver** to wrap delta ZIPs locally using `PBKDF2-HMAC-SHA256` (`210,000` iterations) + `AES-256-GCM` into `<bundle_id>.zip.aimenc` before leaving the device. Keep **OFF** for trusted self-hosted `aim-calendar` receivers so they can directly index and diarize bundles.
 
 ---
 

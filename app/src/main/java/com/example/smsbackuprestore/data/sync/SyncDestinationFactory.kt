@@ -1,5 +1,6 @@
 package com.example.smsbackuprestore.data.sync
 
+import com.example.smsbackuprestore.data.auth.OAuthTokenStore
 import com.example.smsbackuprestore.data.model.DeltaSyncConfig
 import com.example.smsbackuprestore.data.model.SyncDestinationType
 
@@ -7,7 +8,8 @@ object SyncDestinationFactory {
 
     fun create(
         config: DeltaSyncConfig,
-        defaultEngine: AimCalendarSyncEngine? = null
+        defaultEngine: AimCalendarSyncEngine? = null,
+        oauthTokenStore: OAuthTokenStore? = null
     ): SyncDestination {
         return when (config.destinationType) {
             SyncDestinationType.AIM_HTTP -> {
@@ -46,6 +48,30 @@ object SyncDestinationFactory {
                 secretAccessKey = config.s3SecretAccessKey,
                 keyPrefix = config.s3KeyPrefix
             )
+            SyncDestinationType.GOOGLE_DRIVE -> {
+                val store = requireNotNull(oauthTokenStore) { "OAuthTokenStore required for Google Drive" }
+                GoogleDriveDestination(
+                    clientId = config.oauthClientId,
+                    folderName = config.cloudFolderName,
+                    tokenStore = store
+                )
+            }
+            SyncDestinationType.DROPBOX -> {
+                val store = requireNotNull(oauthTokenStore) { "OAuthTokenStore required for Dropbox" }
+                DropboxDestination(
+                    clientId = config.oauthClientId,
+                    folderName = config.cloudFolderName,
+                    tokenStore = store
+                )
+            }
+            SyncDestinationType.ONEDRIVE -> {
+                val store = requireNotNull(oauthTokenStore) { "OAuthTokenStore required for OneDrive" }
+                OneDriveDestination(
+                    clientId = config.oauthClientId,
+                    folderName = config.cloudFolderName,
+                    tokenStore = store
+                )
+            }
         }
     }
 }

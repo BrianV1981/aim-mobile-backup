@@ -502,4 +502,56 @@ class DeltaSyncCoordinatorAndWatermarkStoreTest {
         assertTrue(req.path!!.startsWith("/aim-r2-bucket/dev-phone/delta_dev-phone_"))
         assertTrue(req.getHeader("Authorization")!!.startsWith("AWS4-HMAC-SHA256 "))
     }
+
+    @Test
+    fun coordinator_optionalAes256GcmEncryption_uploadsEncryptedAimencAndDecryptsToValidZip() = runTest {
+        val stateDir = tempFolder.newFolder("state_enc_coord")
+        val stagingDir = tempFolder.newFolder("staging_enc_coord")
+        val watermarkStore = WatermarkStore(stateDir)
+        val coordinator = DeltaSyncCoordinator(
+            watermarkStore = watermarkStore,
+            bundleBuilder = DeltaBundleBuilder()
+        )
+
+        server.enqueue(MockResponse().setResponseCode(200))
+
+        val config = DeltaSyncConfig(
+            destinationType = com.example.smsbackuprestore.data.model.SyncDestinationType.S3,
+            s3EndpointUrl = server.url("/").toString(),
+            s3Bucket = "encrypted-cloud-bucket",
+            s3Region = "auto",
+            s3AccessKeyId = "AKIA_ENC",
+            s3SecretAccessKey = "SECRET_ENC",
+            encryptUploads = true,
+            encryptionPassphrase = "my-strong-cloud-passphrase",
+            deviceId = "dev-phone"
+        )
+
+        val outcome = coordinator.runDeltaSync(
+            config = config,
+            stagingDir = stagingDir,
+            extractSms = { flowOf(SmsMessage("+1555", 1_766_770_000_000L, 1, "secret message", 1, 0L, 0)) },
+            extractMms = { emptyFlow() },
+            extractCalls = { emptyFlow() },
+            openMmsPartStream = { null },
+            planAudioBatch = { _, manifest -> TalkerAcrDiffPlanner.planNextBatch(emptyList(), manifest) to emptyList() }
+        )
+
+        assertTrue(outcome is DeltaSyncRunOutcome.Synced)
+        assertEquals("Both plaintext and encrypted staging temps must be deleted", 0, stagingDir.listFiles()?.size ?: 0)
+
+        val req = server.takeRequest()
+        assertTrue("Uploaded key should carry .zip.aimenc extension", req.path!!.endsWith(".zip.aimenc"))
+        val encryptedBytes = req.body.readByteArray()
+        assertTrue(encryptedBytes.take(7).toByteArray().decodeToString() == "AIMENC1")
+
+        // Verify full decryption back to a valid ZIP containing manifest.json
+        val encTemp = tempFolder.newFile("downloaded.zip.aimenc").apply { writeBytes(encryptedBytes) }
+        val decTemp = tempFolder.newFile("restored.zip")
+        com.example.smsbackuprestore.data.crypto.BundleEncryptor.decryptFile(encTemp, decTemp, "my-strong-cloud-passphrase")
+        java.util.zip.ZipFile(decTemp).use { zip ->
+            assertTrue("Decrypted ZIP must contain manifest.json", zip.getEntry("manifest.json") != null)
+            assertTrue("Decrypted ZIP must contain sms/sms_delta.xml", zip.getEntry("sms/sms_delta.xml") != null)
+        }
+    }
 }

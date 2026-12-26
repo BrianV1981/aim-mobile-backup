@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Terminal
@@ -60,6 +61,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +82,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.smsbackuprestore.data.auth.OAuthCallbackHandler
+import com.example.smsbackuprestore.data.auth.OAuthPkceEngine
+import com.example.smsbackuprestore.data.auth.OAuthProvider
 import com.example.smsbackuprestore.data.extraction.TalkerAcrDiffPlanner
 import com.example.smsbackuprestore.data.extraction.TalkerAcrSyncEngine
 import com.example.smsbackuprestore.data.model.DeltaSyncConfig
@@ -123,6 +128,7 @@ fun SettingsScreen(
     val tokens = LocalAimTokens.current
     val configStore = remember { SyncConfigStore(context) }
     val watermarkStore = remember { configStore.createWatermarkStore() }
+    val oauthTokenStore = remember { configStore.createOAuthTokenStore() }
     val talkerEngine = remember { TalkerAcrSyncEngine(context) }
 
     var config by remember { mutableStateOf(configStore.loadConfig()) }
@@ -130,6 +136,8 @@ fun SettingsScreen(
     var showToken by remember { mutableStateOf(false) }
     var showCfSecret by remember { mutableStateOf(false) }
     var showSecondarySecret by remember { mutableStateOf(false) }
+    var showEncryptionPass by remember { mutableStateOf(false) }
+    val oauthRevision by OAuthCallbackHandler.authRevision.collectAsState()
     var showResetDialog by remember { mutableStateOf(false) }
     var storageStatus by remember { mutableStateOf(talkerEngine.inspectStorageStatus(config.talkerSafTreeUri)) }
     var isBatteryExempt by remember { mutableStateOf(BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)) }
@@ -342,6 +350,38 @@ fun SettingsScreen(
                                         SyncDestinationType.AIM_HTTP to "A.I.M. HTTP",
                                         SyncDestinationType.WEBDAV to "WebDAV",
                                         SyncDestinationType.S3 to "S3 / R2"
+                                    ).forEach { (destType, label) ->
+                                        val selected = config.destinationType == destType
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = {
+                                                persistConfig(
+                                                    config.copy(destinationType = destType),
+                                                    rescheduleWorker = true
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = label,
+                                                    fontFamily = JetBrainsMonoFamily,
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            },
+                                            colors = chipColors,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(
+                                        SyncDestinationType.GOOGLE_DRIVE to "GDrive",
+                                        SyncDestinationType.DROPBOX to "Dropbox",
+                                        SyncDestinationType.ONEDRIVE to "OneDrive"
                                     ).forEach { (destType, label) ->
                                         val selected = config.destinationType == destType
                                         FilterChip(
@@ -610,11 +650,135 @@ fun SettingsScreen(
                                             modifier = Modifier.fillMaxWidth()
                                         )
                                     }
+
+                                    SyncDestinationType.GOOGLE_DRIVE,
+                                    SyncDestinationType.DROPBOX,
+                                    SyncDestinationType.ONEDRIVE -> {
+                                        val provider = when (config.destinationType) {
+                                            SyncDestinationType.GOOGLE_DRIVE -> OAuthProvider.GOOGLE_DRIVE
+                                            SyncDestinationType.DROPBOX -> OAuthProvider.DROPBOX
+                                            else -> OAuthProvider.ONEDRIVE
+                                        }
+                                        val cachedToken = remember(provider, oauthRevision) {
+                                            oauthTokenStore.getToken(provider)
+                                        }
+                                        val isSignedIn = cachedToken != null
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "${provider.displayName} (OAuth PKCE)",
+                                                fontFamily = InterFontFamily,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 14.sp,
+                                                color = tokens.textPrimary,
+                                                modifier = Modifier.weight(1f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            AimInfoBubble(
+                                                title = "Pure-REST OAuth 2.0 PKCE (Zero Play Services)",
+                                                body = "Connects directly via your system browser using RFC 7636 PKCE with zero Google Play Services SDKs. Register redirect URI ${OAuthPkceEngine.DEFAULT_REDIRECT_URI} in your provider OAuth app, paste your Client ID below, and tap Sign In."
+                                            )
+                                            AimMonospacePill(
+                                                text = if (isSignedIn) "SIGNED IN" else "SIGNED OUT",
+                                                accentColor = if (isSignedIn) tokens.statusOnline else tokens.statusWarning
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = "Redirect URI: ${OAuthPkceEngine.DEFAULT_REDIRECT_URI}",
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontSize = 10.sp,
+                                            color = tokens.textMuted
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        OutlinedTextField(
+                                            value = config.oauthClientId,
+                                            onValueChange = { persistConfig(config.copy(oauthClientId = it), rescheduleWorker = true) },
+                                            label = { Text("OAuth 2.0 Client ID", maxLines = 1) },
+                                            placeholder = { Text("Paste your ${provider.displayName} Client ID") },
+                                            singleLine = true,
+                                            colors = inputColors,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        OutlinedTextField(
+                                            value = config.cloudFolderName,
+                                            onValueChange = { persistConfig(config.copy(cloudFolderName = it), rescheduleWorker = true) },
+                                            label = { Text("Cloud Folder Name", maxLines = 1) },
+                                            placeholder = { Text("AIM-Mobile-Backup") },
+                                            singleLine = true,
+                                            colors = inputColors,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Button(
+                                                onClick = {
+                                                    OAuthCallbackHandler.launchBrowserSignIn(
+                                                        context = context,
+                                                        provider = provider,
+                                                        clientId = config.oauthClientId
+                                                    )
+                                                },
+                                                enabled = config.oauthClientId.isNotBlank(),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = tokens.accent,
+                                                    contentColor = tokens.accentFg
+                                                ),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text(
+                                                    text = if (isSignedIn) "Reconnect PKCE" else "Sign In (PKCE)",
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.sp,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                            if (isSignedIn) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        oauthTokenStore.clearToken(provider)
+                                                        Toast.makeText(context, "Signed out of ${provider.displayName}", Toast.LENGTH_SHORT).show()
+                                                        persistConfig(config.copy(), rescheduleWorker = false)
+                                                    },
+                                                    border = BorderStroke(1.dp, tokens.statusError.copy(alpha = 0.5f)),
+                                                    shape = RoundedCornerShape(10.dp)
+                                                ) {
+                                                    Text("Sign Out", color = tokens.statusError, fontSize = 12.sp)
+                                                }
+                                            } else {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        copyToClipboard(
+                                                            "OAuth Redirect URI",
+                                                            OAuthPkceEngine.DEFAULT_REDIRECT_URI,
+                                                            "Redirect URI copied"
+                                                        )
+                                                    },
+                                                    border = BorderStroke(1.dp, tokens.borderStrong),
+                                                    shape = RoundedCornerShape(10.dp)
+                                                ) {
+                                                    Text("Copy URI", color = tokens.textPrimary, fontSize = 12.sp)
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
                             // Optional Cloudflare Access Zero Trust Service Token (AIM HTTP & WebDAV)
-                            if (config.destinationType != SyncDestinationType.S3) {
+                            if (config.destinationType == SyncDestinationType.AIM_HTTP ||
+                                config.destinationType == SyncDestinationType.WEBDAV
+                            ) {
                                 AimSectionLabel("Cloudflare Access Zero Trust (Optional)")
                                 AimGlassCard {
                                     Row(
@@ -670,6 +834,91 @@ fun SettingsScreen(
                                 }
                             }
 
+                            // Optional Client-Side AES-256-GCM Envelope Encryption (Recommended for Consumer Clouds)
+                            AimSectionLabel("Client-Side Encryption (Optional)")
+                            AimGlassCard(highlighted = config.encryptUploads) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Lock,
+                                            contentDescription = null,
+                                            tint = if (config.encryptUploads) tokens.accent else tokens.textMuted,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "AES-256-GCM Envelope",
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            color = tokens.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    AimInfoBubble(
+                                        title = "Client-Side AES-256-GCM Encryption",
+                                        body = "Encrypts each delta ZIP locally into a .zip.aimenc envelope (PBKDF2-HMAC-SHA256 + AES-256-GCM) before uploading. Recommended ON for third-party clouds (Google Drive, Dropbox, OneDrive) and OFF for trusted LAN/Tailscale aim-calendar receivers."
+                                    )
+                                    AimMonospacePill(
+                                        text = if (config.encryptUploads) "AES-256" else "RAW ZIP",
+                                        accentColor = if (config.encryptUploads) tokens.accent else tokens.textMuted
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                SettingsToggleRow(
+                                    title = "Encrypt Uploads Before Shipping",
+                                    subtitle = "Keep OFF for self-hosted aim-calendar ingestion; enable for untrusted consumer clouds.",
+                                    checked = config.encryptUploads,
+                                    switchColors = switchColors,
+                                    onCheckedChange = { persistConfig(config.copy(encryptUploads = it), rescheduleWorker = true) }
+                                )
+                                if (config.encryptUploads) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    val passTooShort = config.encryptionPassphrase.length < 8
+                                    OutlinedTextField(
+                                        value = config.encryptionPassphrase,
+                                        onValueChange = { persistConfig(config.copy(encryptionPassphrase = it), rescheduleWorker = true) },
+                                        label = { Text("Encryption Passphrase (8+ chars)", maxLines = 1) },
+                                        isError = passTooShort,
+                                        supportingText = {
+                                            Text(
+                                                text = if (passTooShort) {
+                                                    "Minimum 8 characters required. Store this passphrase safely — it cannot be recovered."
+                                                } else {
+                                                    "Uploads will be saved as <bundle_id>.zip.aimenc (AIMENC1 authenticated format)."
+                                                },
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontSize = 10.sp
+                                            )
+                                        },
+                                        singleLine = true,
+                                        colors = inputColors,
+                                        visualTransformation = if (showEncryptionPass) VisualTransformation.None else PasswordVisualTransformation(),
+                                        trailingIcon = {
+                                            Text(
+                                                text = if (showEncryptionPass) "HIDE" else "SHOW",
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 11.sp,
+                                                color = tokens.accent,
+                                                modifier = Modifier
+                                                    .clickable { showEncryptionPass = !showEncryptionPass }
+                                                    .padding(horizontal = 12.dp)
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+
                             // Shared Mandatory Device Isolation Card
                             AimSectionLabel("Device Isolation (Mandatory)")
                             AimGlassCard {
@@ -704,6 +953,9 @@ fun SettingsScreen(
                                             SyncDestinationType.AIM_HTTP -> "Staging path: conversations/delta_inbox/$slug/"
                                             SyncDestinationType.WEBDAV -> "WebDAV folder: <base>/$slug/<bundle>.zip"
                                             SyncDestinationType.S3 -> "S3 key: ${config.s3KeyPrefix.trim().trim('/').let { if (it.isBlank()) "" else "$it/" }}$slug/<bundle>.zip"
+                                            SyncDestinationType.GOOGLE_DRIVE -> "Drive folder: ${config.cloudFolderName.ifBlank { "AIM-Mobile-Backup" }}/$slug/"
+                                            SyncDestinationType.DROPBOX -> "Dropbox path: /${config.cloudFolderName.ifBlank { "AIM-Mobile-Backup" }}/$slug/"
+                                            SyncDestinationType.ONEDRIVE -> "OneDrive AppFolder: ${config.cloudFolderName.ifBlank { "AIM-Mobile-Backup" }}/$slug/"
                                         }
                                         Text(
                                             text = if (deviceIdValid) {
@@ -1728,7 +1980,7 @@ fun SettingsScreen(
                                         }
                                 ) {
                                     Text(
-                                        text = "A.I.M. Mobile Backup v0.4.0 · MIT License",
+                                        text = "A.I.M. Mobile Backup v0.5.0 · MIT License",
                                         fontFamily = InterFontFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.sp,

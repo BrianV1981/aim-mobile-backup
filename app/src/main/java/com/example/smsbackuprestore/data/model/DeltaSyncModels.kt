@@ -18,7 +18,10 @@ object DeviceIdValidator {
 enum class SyncDestinationType {
     @SerialName("aim_http") AIM_HTTP,
     @SerialName("webdav") WEBDAV,
-    @SerialName("s3") S3
+    @SerialName("s3") S3,
+    @SerialName("google_drive") GOOGLE_DRIVE,
+    @SerialName("dropbox") DROPBOX,
+    @SerialName("onedrive") ONEDRIVE
 }
 
 @Serializable
@@ -38,6 +41,10 @@ data class DeltaSyncConfig(
     val s3AccessKeyId: String = "",
     val s3SecretAccessKey: String = "",
     val s3KeyPrefix: String = "",
+    val oauthClientId: String = "",
+    val cloudFolderName: String = "AIM-Mobile-Backup",
+    val encryptUploads: Boolean = false,
+    val encryptionPassphrase: String = "",
     val deviceId: String = "",
     val includeMmsMedia: Boolean = true,
     val includeTalkerAudio: Boolean = true,
@@ -104,6 +111,16 @@ data class DeltaSyncConfig(
                     errors.add("S3 Access Key ID and Secret Access Key are required")
                 }
             }
+            SyncDestinationType.GOOGLE_DRIVE,
+            SyncDestinationType.DROPBOX,
+            SyncDestinationType.ONEDRIVE -> {
+                if (oauthClientId.isBlank()) {
+                    errors.add("OAuth 2.0 Client ID is required for ${destinationType.name.lowercase().replace('_', ' ')}")
+                }
+            }
+        }
+        if (encryptUploads && encryptionPassphrase.length < 8) {
+            errors.add("Encryption passphrase must be at least 8 characters when AES-256-GCM encryption is enabled")
         }
         if (!DeviceIdValidator.isValid(deviceId)) {
             errors.add("Device ID slug is required (e.g. dev-phone or prod-primary)")
@@ -119,6 +136,9 @@ data class DeltaSyncConfig(
             val bucket = s3Bucket.trim()
             if (ep.isNotBlank() && bucket.isNotBlank()) "$ep/$bucket" else ep
         }
+        SyncDestinationType.GOOGLE_DRIVE -> "Google Drive / ${cloudFolderName.trim().ifBlank { "AIM-Mobile-Backup" }}"
+        SyncDestinationType.DROPBOX -> "Dropbox / ${cloudFolderName.trim().ifBlank { "AIM-Mobile-Backup" }}"
+        SyncDestinationType.ONEDRIVE -> "OneDrive AppFolder / ${cloudFolderName.trim().ifBlank { "AIM-Mobile-Backup" }}"
     }
 
     val isReadyForSync: Boolean

@@ -85,6 +85,7 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
     private val configStore = SyncConfigStore(appContext)
     private val watermarkStore = configStore.createWatermarkStore()
     private val historyStore = configStore.createSyncHistoryStore()
+    private val oauthTokenStore = configStore.createOAuthTokenStore()
     private val syncEngine = AimCalendarSyncEngine()
     private val talkerEngine = TalkerAcrSyncEngine(appContext)
     private val contentResolver = appContext.contentResolver
@@ -98,7 +99,8 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
         watermarkStore = watermarkStore,
         bundleBuilder = DeltaBundleBuilder(),
         syncEngine = syncEngine,
-        historyStore = historyStore
+        historyStore = historyStore,
+        oauthTokenStore = oauthTokenStore
     )
 
     private val _uiState = MutableStateFlow(DeltaDashboardUiState())
@@ -152,7 +154,7 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(healthState = ReceiverHealthUiState.Checking) }
         viewModelScope.launch(Dispatchers.IO) {
             val nextHealth = try {
-                val destination = SyncDestinationFactory.create(config)
+                val destination = SyncDestinationFactory.create(config, oauthTokenStore = oauthTokenStore)
                 val result = destination.testHealth()
                 when (result) {
                     is HealthCheckResult.Online -> ReceiverHealthUiState.Online(

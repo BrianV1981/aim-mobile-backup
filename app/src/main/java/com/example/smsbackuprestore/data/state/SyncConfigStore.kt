@@ -1,6 +1,7 @@
 package com.example.smsbackuprestore.data.state
 
 import android.content.Context
+import com.example.smsbackuprestore.data.auth.OAuthTokenStore
 import com.example.smsbackuprestore.data.model.DeltaSyncConfig
 import com.example.smsbackuprestore.data.model.SyncDestinationType
 import java.io.File
@@ -13,6 +14,9 @@ class SyncConfigStore(private val context: Context) {
         val destType = when (destKey.lowercase()) {
             "webdav" -> SyncDestinationType.WEBDAV
             "s3" -> SyncDestinationType.S3
+            "google_drive" -> SyncDestinationType.GOOGLE_DRIVE
+            "dropbox" -> SyncDestinationType.DROPBOX
+            "onedrive" -> SyncDestinationType.ONEDRIVE
             else -> SyncDestinationType.AIM_HTTP
         }
         return DeltaSyncConfig(
@@ -31,6 +35,10 @@ class SyncConfigStore(private val context: Context) {
             s3AccessKeyId = prefs.getString(KEY_S3_ACCESS_KEY_ID, "") ?: "",
             s3SecretAccessKey = prefs.getString(KEY_S3_SECRET_ACCESS_KEY, "") ?: "",
             s3KeyPrefix = prefs.getString(KEY_S3_KEY_PREFIX, "") ?: "",
+            oauthClientId = prefs.getString(KEY_OAUTH_CLIENT_ID, "") ?: "",
+            cloudFolderName = prefs.getString(KEY_CLOUD_FOLDER_NAME, "AIM-Mobile-Backup") ?: "AIM-Mobile-Backup",
+            encryptUploads = prefs.getBoolean(KEY_ENCRYPT_UPLOADS, false),
+            encryptionPassphrase = prefs.getString(KEY_ENCRYPTION_PASSPHRASE, "") ?: "",
             deviceId = prefs.getString(KEY_DEVICE_ID, "") ?: "",
             includeMmsMedia = prefs.getBoolean(KEY_INCLUDE_MMS_MEDIA, true),
             includeTalkerAudio = prefs.getBoolean(KEY_INCLUDE_TALKER_AUDIO, true),
@@ -71,6 +79,9 @@ class SyncConfigStore(private val context: Context) {
             SyncDestinationType.AIM_HTTP -> "aim_http"
             SyncDestinationType.WEBDAV -> "webdav"
             SyncDestinationType.S3 -> "s3"
+            SyncDestinationType.GOOGLE_DRIVE -> "google_drive"
+            SyncDestinationType.DROPBOX -> "dropbox"
+            SyncDestinationType.ONEDRIVE -> "onedrive"
         }
         prefs.edit()
             .putString(KEY_DESTINATION_TYPE, destKey)
@@ -88,6 +99,10 @@ class SyncConfigStore(private val context: Context) {
             .putString(KEY_S3_ACCESS_KEY_ID, config.s3AccessKeyId.trim())
             .putString(KEY_S3_SECRET_ACCESS_KEY, config.s3SecretAccessKey.trim())
             .putString(KEY_S3_KEY_PREFIX, config.s3KeyPrefix.trim())
+            .putString(KEY_OAUTH_CLIENT_ID, config.oauthClientId.trim())
+            .putString(KEY_CLOUD_FOLDER_NAME, config.cloudFolderName.trim().ifBlank { "AIM-Mobile-Backup" })
+            .putBoolean(KEY_ENCRYPT_UPLOADS, config.encryptUploads)
+            .putString(KEY_ENCRYPTION_PASSPHRASE, config.encryptionPassphrase)
             .putString(KEY_DEVICE_ID, config.deviceId.trim())
             .putBoolean(KEY_INCLUDE_MMS_MEDIA, config.includeMmsMedia)
             .putBoolean(KEY_INCLUDE_TALKER_AUDIO, config.includeTalkerAudio)
@@ -119,6 +134,10 @@ class SyncConfigStore(private val context: Context) {
         return SyncHistoryStore(File(context.filesDir, STATE_DIR_NAME))
     }
 
+    fun createOAuthTokenStore(): OAuthTokenStore {
+        return OAuthTokenStore(File(context.filesDir, STATE_DIR_NAME))
+    }
+
     companion object {
         const val PREFS_NAME = "sms_prefs"
         const val STATE_DIR_NAME = "aim_delta_state"
@@ -139,6 +158,10 @@ class SyncConfigStore(private val context: Context) {
         private const val KEY_S3_ACCESS_KEY_ID = "s3_access_key_id"
         private const val KEY_S3_SECRET_ACCESS_KEY = "s3_secret_access_key"
         private const val KEY_S3_KEY_PREFIX = "s3_key_prefix"
+        private const val KEY_OAUTH_CLIENT_ID = "oauth_client_id"
+        private const val KEY_CLOUD_FOLDER_NAME = "cloud_folder_name"
+        private const val KEY_ENCRYPT_UPLOADS = "encrypt_uploads"
+        private const val KEY_ENCRYPTION_PASSPHRASE = "encryption_passphrase"
         private const val KEY_DEVICE_ID = "aim_device_id"
         private const val KEY_INCLUDE_MMS_MEDIA = "include_mms_media"
         private const val KEY_INCLUDE_TALKER_AUDIO = "include_talker_audio"

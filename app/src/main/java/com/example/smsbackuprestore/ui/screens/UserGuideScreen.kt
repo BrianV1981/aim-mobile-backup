@@ -147,10 +147,11 @@ fun UserGuideScreen(
                         "Cloudflare Free/Pro rejects bodies > 100 MB (HTTP 413). Set Max MMS Media = 40 MB and Max Audio Batch = 25–50 MB in Streams. If Cloudflare Access Zero Trust is enabled, add your CF-Access-Client-Id and Secret in Receiver Settings."
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    GuideTitleText("WebDAV & S3-Compatible (R2 / B2 / MinIO / AWS)")
+                    GuideTitleText("WebDAV, S3/R2 & Pure-REST Cloud PKCE + AES-256-GCM")
                     Spacer(modifier = Modifier.height(4.dp))
                     GuideBodyText(
-                        "Switch destination type in Settings → Receiver to ship identical SHA-256 delta ZIPs via pure-OkHttp WebDAV (Nextcloud, Synology NAS) or AWS SigV4 S3/R2 buckets with zero heavy SDKs."
+                        "Switch destination in Settings → Receiver to ship identical delta ZIPs to WebDAV (Nextcloud/Synology), AWS SigV4 S3/R2, or consumer clouds (Google Drive, Dropbox, OneDrive) via pure-REST OAuth 2.0 PKCE with ZERO Play Services.\n\n" +
+                            "Enable optional AES-256-GCM Client-Side Encryption (.zip.aimenc) for untrusted consumer clouds, while keeping raw ZIPs for trusted self-hosted aim-calendar receivers."
                     )
                 }
 

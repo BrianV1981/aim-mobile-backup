@@ -65,11 +65,12 @@ object DiagnosticLog {
     ): String {
         val sb = StringBuilder()
         sb.appendLine("=== A.I.M. Mobile Backup Diagnostic Report ===")
-        sb.appendLine("App Version: 0.4.0")
+        sb.appendLine("App Version: 0.5.0")
         sb.appendLine("Destination Type: ${config.destinationType}")
         sb.appendLine("Active Endpoint: ${config.activeEndpointDisplay().ifBlank { "<empty>" }}")
         sb.appendLine("Failover URL Configured: ${config.secondaryServerUrl.isNotBlank()}")
         sb.appendLine("Cloudflare Access Token Configured: ${config.cfAccessClientId.isNotBlank() && config.cfAccessClientSecret.isNotBlank()}")
+        sb.appendLine("Client-Side AES-256-GCM Encryption: ${config.encryptUploads}")
         sb.appendLine("UI Theme: ${config.uiTheme}")
         sb.appendLine("Instant Auto-Upload: ${config.instantSyncEnabled} (debounce=${config.instantSyncDebounceSeconds}s)")
         sb.appendLine("Periodic Schedule: ${config.autoSyncEnabled} (interval=${config.syncIntervalMinutes}m, preferredTime=${config.preferredSyncTimeHhMm.ifBlank { "<none>" }})")

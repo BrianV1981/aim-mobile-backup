@@ -173,8 +173,13 @@ class WebDavDestination(
                 }
             }
 
-            // 2. Stream delta ZIP via PUT
-            val objectUrl = "$cleanBase/$safeDeviceId/$bundleId.zip"
+            // 2. Stream delta bundle via PUT (preserve .aimenc suffix when client-side encrypted)
+            val fileName = if (zipFile.name.endsWith(com.example.smsbackuprestore.data.crypto.BundleEncryptor.ENCRYPTED_EXTENSION)) {
+                "$bundleId.zip${com.example.smsbackuprestore.data.crypto.BundleEncryptor.ENCRYPTED_EXTENSION}"
+            } else {
+                "$bundleId.zip"
+            }
+            val objectUrl = "$cleanBase/$safeDeviceId/$fileName"
             val putBuilder = Request.Builder()
                 .url(objectUrl)
                 .header(AimCalendarSyncEngine.HEADER_DEVICE_ID, safeDeviceId)

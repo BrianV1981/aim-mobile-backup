@@ -2,6 +2,7 @@ package com.example.smsbackuprestore
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.compose.setContent
@@ -30,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import com.example.smsbackuprestore.data.auth.OAuthCallbackHandler
 import com.example.smsbackuprestore.data.state.DiagnosticLog
 import com.example.smsbackuprestore.data.state.SyncConfigStore
 import com.example.smsbackuprestore.ui.theme.AdFreeSmsBackupTheme
@@ -42,6 +44,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
 
         DiagnosticLog.installCrashHandler(File(filesDir, SyncConfigStore.STATE_DIR_NAME))
+        OAuthCallbackHandler.handleRedirectIntent(this, intent)
         val startupConfig = SyncConfigStore(this).loadConfig()
         WorkManagerHelper.ensureInstantWatcherArmed(applicationContext, startupConfig)
 
@@ -74,6 +77,12 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        OAuthCallbackHandler.handleRedirectIntent(this, intent)
     }
 }
 

@@ -3,6 +3,8 @@ package com.example.smsbackuprestore.data.sync
 import com.example.smsbackuprestore.data.archiver.AudioPayloadItem
 import com.example.smsbackuprestore.data.archiver.DeltaBundleBuilder
 import com.example.smsbackuprestore.data.archiver.DeltaBundleResult
+import com.example.smsbackuprestore.data.auth.OAuthTokenStore
+import com.example.smsbackuprestore.data.crypto.BundleEncryptor
 import com.example.smsbackuprestore.data.extraction.AudioBatchPlan
 import com.example.smsbackuprestore.data.extraction.TalkerAcrDiffPlanner
 import com.example.smsbackuprestore.data.extraction.WatermarkQueryBuilder
@@ -58,8 +60,9 @@ class DeltaSyncCoordinator(
     private val bundleBuilder: DeltaBundleBuilder,
     private val syncEngine: AimCalendarSyncEngine = AimCalendarSyncEngine(),
     private val historyStore: SyncHistoryStore? = null,
+    private val oauthTokenStore: OAuthTokenStore? = null,
     private val destinationProvider: (DeltaSyncConfig) -> SyncDestination = { cfg ->
-        SyncDestinationFactory.create(cfg, syncEngine)
+        SyncDestinationFactory.create(cfg, syncEngine, oauthTokenStore)
     }
 ) {
     suspend fun runDeltaSync(
@@ -158,29 +161,54 @@ class DeltaSyncCoordinator(
 
             val ready = bundleResult as DeltaBundleResult.Ready
             hasMoreMms = ready.hasMoreMms
+            var encryptedTempFile: File? = null
             try {
+                val uploadFile: File
+                val uploadSha256: String
+                val uploadBytes: Long
+                if (config.encryptUploads && config.encryptionPassphrase.isNotBlank()) {
+                    onStageUpdate(
+                        "Encrypting ${ready.bundleId}",
+                        "Applying AES-256-GCM client-side envelope..."
+                    )
+                    val targetEnc = File(stagingDir, "${ready.bundleId}.zip${BundleEncryptor.ENCRYPTED_EXTENSION}")
+                    val encrypted = BundleEncryptor.encryptFile(
+                        inputFile = ready.zipFile,
+                        outputFile = targetEnc,
+                        passphrase = config.encryptionPassphrase
+                    )
+                    encryptedTempFile = encrypted.encryptedFile
+                    uploadFile = encrypted.encryptedFile
+                    uploadSha256 = encrypted.sha256Hex
+                    uploadBytes = encrypted.sizeBytes
+                } else {
+                    uploadFile = ready.zipFile
+                    uploadSha256 = ready.sha256Hex
+                    uploadBytes = ready.sizeBytes
+                }
+
                 onStageUpdate(
                     "Uploading ${ready.bundleId} (${destination.name})",
-                    "Streaming ${ready.sizeBytes / 1024} KB (SHA-256 ${ready.sha256Hex.take(10)}...)"
+                    "Streaming ${uploadBytes / 1024} KB (SHA-256 ${uploadSha256.take(10)}...)"
                 )
 
                 val uploadResult = destination.uploadBundle(
                     deviceId = config.deviceId,
                     bundleId = ready.bundleId,
-                    sha256Hex = ready.sha256Hex,
-                    zipFile = ready.zipFile
+                    sha256Hex = uploadSha256,
+                    zipFile = uploadFile
                 )
 
                 when (uploadResult) {
                     is DeltaUploadResult.Accepted -> {
                         val committed = watermarkStore.commitAcknowledgedDelta(
                             sentBundleId = ready.bundleId,
-                            expectedSha256Hex = ready.sha256Hex,
+                            expectedSha256Hex = uploadSha256,
                             receipt = uploadResult.receipt,
                             candidateWatermarks = ready.candidateWatermarks,
                             shippedCounts = ready.manifest.counts,
                             shippedAudioEntries = ready.shippedAudioEntries,
-                            bundleBytes = ready.sizeBytes,
+                            bundleBytes = uploadBytes,
                             acknowledgedAtIso = ready.createdAtIso
                         )
                         if (!committed) {
@@ -211,7 +239,7 @@ class DeltaSyncCoordinator(
                         totalMedia += ready.manifest.counts.media
                         totalCalls += ready.manifest.counts.calls
                         totalAudio += ready.manifest.counts.audio
-                        totalBytesSent += ready.sizeBytes
+                        totalBytesSent += uploadBytes
                     }
 
                     is DeltaUploadResult.Rejected -> {
@@ -237,6 +265,9 @@ class DeltaSyncCoordinator(
             } finally {
                 if (ready.zipFile.exists()) {
                     ready.zipFile.delete()
+                }
+                encryptedTempFile?.let { enc ->
+                    if (enc.exists()) enc.delete()
                 }
             }
 

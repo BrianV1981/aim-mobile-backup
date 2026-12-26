@@ -61,7 +61,8 @@ class BackupWorker(
             watermarkStore = configStore.createWatermarkStore(),
             bundleBuilder = DeltaBundleBuilder(),
             syncEngine = AimCalendarSyncEngine(),
-            historyStore = historyStore
+            historyStore = historyStore,
+            oauthTokenStore = configStore.createOAuthTokenStore()
         )
 
         val stagingDir = File(appContext.cacheDir, "aim_delta_staging")

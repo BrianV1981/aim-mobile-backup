@@ -51,12 +51,13 @@ class S3CompatibleDestination(
         return builder.build()
     }
 
-    internal fun buildObjectKey(deviceId: String, bundleId: String): String {
+    internal fun buildObjectKey(deviceId: String, bundleId: String, encrypted: Boolean = false): String {
         val cleanPrefix = keyPrefix.trim().trim('/')
+        val suffix = if (encrypted) ".zip${com.example.smsbackuprestore.data.crypto.BundleEncryptor.ENCRYPTED_EXTENSION}" else ".zip"
         return if (cleanPrefix.isBlank()) {
-            "$deviceId/$bundleId.zip"
+            "$deviceId/$bundleId$suffix"
         } else {
-            "$cleanPrefix/$deviceId/$bundleId.zip"
+            "$cleanPrefix/$deviceId/$bundleId$suffix"
         }
     }
 
@@ -134,7 +135,8 @@ class S3CompatibleDestination(
                 return DeltaUploadResult.Rejected(null, "Delta ZIP file not found", retryable = false)
             }
 
-            val objectKey = buildObjectKey(safeDeviceId, bundleId)
+            val isEncrypted = zipFile.name.endsWith(com.example.smsbackuprestore.data.crypto.BundleEncryptor.ENCRYPTED_EXTENSION)
+            val objectKey = buildObjectKey(safeDeviceId, bundleId, encrypted = isEncrypted)
             val url = buildObjectUrl(objectKey)
                 ?: return DeltaUploadResult.Rejected(null, "Invalid S3 Endpoint URL or Bucket", retryable = false)
 

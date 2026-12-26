@@ -186,7 +186,7 @@ fun DashboardScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "4-STREAM DELTA SHIPPER · v0.4.0",
+                                text = "4-STREAM DELTA SHIPPER · v0.5.0",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
                                 letterSpacing = 0.7.sp,
@@ -404,11 +404,15 @@ fun DashboardScreen(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             val activeEndpoint = uiState.config.activeEndpointDisplay()
-                            val destTag = when (uiState.config.destinationType) {
+                            val baseDestTag = when (uiState.config.destinationType) {
                                 SyncDestinationType.AIM_HTTP -> if (uiState.config.secondaryServerUrl.isNotBlank()) "AIM HTTP + FAILOVER" else "AIM HTTP"
                                 SyncDestinationType.WEBDAV -> "WEBDAV"
                                 SyncDestinationType.S3 -> "S3 / R2 SIGV4"
+                                SyncDestinationType.GOOGLE_DRIVE -> "GOOGLE DRIVE PKCE"
+                                SyncDestinationType.DROPBOX -> "DROPBOX PKCE"
+                                SyncDestinationType.ONEDRIVE -> "ONEDRIVE PKCE"
                             }
+                            val destTag = if (uiState.config.encryptUploads) "$baseDestTag · AES-256" else baseDestTag
                             Text(
                                 text = activeEndpoint.ifBlank { "http://<tailscale-or-lan>:8765  (open Settings)" },
                                 fontFamily = JetBrainsMonoFamily,
