@@ -29,10 +29,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LockOpen
@@ -69,6 +71,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,6 +98,7 @@ import com.example.smsbackuprestore.ui.theme.InterFontFamily
 import com.example.smsbackuprestore.ui.theme.JetBrainsMonoFamily
 import com.example.smsbackuprestore.ui.theme.LocalAimTokens
 import com.example.smsbackuprestore.worker.BatteryOptimizationHelper
+import com.example.smsbackuprestore.worker.ScheduleDelayCalculator
 import com.example.smsbackuprestore.worker.SyncNotificationHelper
 import com.example.smsbackuprestore.worker.WorkManagerHelper
 
@@ -127,6 +131,18 @@ fun SettingsScreen(
     var storageStatus by remember { mutableStateOf(talkerEngine.inspectStorageStatus(config.talkerSafTreeUri)) }
     var isBatteryExempt by remember { mutableStateOf(BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)) }
     var hasNotificationPermission by remember { mutableStateOf(SyncNotificationHelper.hasNotificationPermission(context)) }
+    val presetIntervals = remember { setOf(15L, 60L, 180L, 360L, 1440L) }
+    var customIntervalExpanded by remember { mutableStateOf(config.syncIntervalMinutes !in presetIntervals) }
+    var customIntervalUnitIsHours by remember { mutableStateOf(config.syncIntervalMinutes >= 60L && config.syncIntervalMinutes % 60L == 0L) }
+    var customIntervalInput by remember {
+        mutableStateOf(
+            if (config.syncIntervalMinutes >= 60L && config.syncIntervalMinutes % 60L == 0L) {
+                (config.syncIntervalMinutes / 60L).toString()
+            } else {
+                config.syncIntervalMinutes.toString()
+            }
+        )
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, config.talkerSafTreeUri) {
@@ -796,12 +812,106 @@ fun SettingsScreen(
                         }
 
                         SettingsTab.SCHEDULE -> {
-                            AimSectionLabel("Standalone WorkManager Scheduler")
+                            // 1. Instant Event-Driven Auto-Upload (New Call or Text)
+                            AimSectionLabel("Instant Event-Driven Auto-Upload")
+                            AimGlassCard(highlighted = config.instantSyncEnabled) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Bolt,
+                                            contentDescription = null,
+                                            tint = if (config.instantSyncEnabled) tokens.accent else tokens.textMuted,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "New Call / Text Trigger",
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 14.sp,
+                                            color = tokens.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    AimInfoBubble(
+                                        title = "Instant Event-Driven Sync",
+                                        body = "Uses Android's native WorkManager ContentUriTrigger to watch SMS, MMS/RCS, and Call Logs with zero background polling drain. Survives reboots and automatically re-arms after every upload."
+                                    )
+                                    AimMonospacePill(
+                                        text = if (config.instantSyncEnabled && config.isReadyForSync) "ARMED" else "OFF",
+                                        accentColor = if (config.instantSyncEnabled && config.isReadyForSync) tokens.accent else tokens.textMuted,
+                                        leadingDot = config.instantSyncEnabled && config.isReadyForSync
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                                SettingsToggleRow(
+                                    title = "Upload on New Call or Text",
+                                    subtitle = if (config.isReadyForSync) {
+                                        "Automatically ships a delta ZIP moments after an SMS, MMS/RCS, or phone call completes."
+                                    } else {
+                                        "Configure Receiver URL, Token, and Device ID in the Receiver tab first."
+                                    },
+                                    checked = config.instantSyncEnabled,
+                                    enabled = config.isReadyForSync,
+                                    switchColors = switchColors,
+                                    onCheckedChange = {
+                                        persistConfig(config.copy(instantSyncEnabled = it), rescheduleWorker = true)
+                                    }
+                                )
+                                if (config.instantSyncEnabled) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    HorizontalDivider(color = tokens.borderHairline)
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Settle Debounce Delay",
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 12.sp,
+                                            color = tokens.textSecondary,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        AimInfoBubble(
+                                            title = "Why a Short Debounce Helps",
+                                            body = "Waits briefly after a call or text so TalkerACR can finish writing the .amr/.props recording and rapid text bursts coalesce into a single clean ZIP. 30s is recommended."
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf(15L to "15s", 30L to "30s", 60L to "60s").forEach { (sec, label) ->
+                                            FilterChip(
+                                                selected = config.instantSyncDebounceSeconds == sec,
+                                                onClick = {
+                                                    persistConfig(
+                                                        config.copy(instantSyncDebounceSeconds = sec),
+                                                        rescheduleWorker = true
+                                                    )
+                                                },
+                                                label = { Text(label, fontFamily = JetBrainsMonoFamily, fontSize = 11.sp) },
+                                                colors = chipColors
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 2. Custom Periodic Schedule
+                            AimSectionLabel("Custom Periodic Schedule")
                             AimGlassCard {
                                 SettingsToggleRow(
                                     title = "Periodic Background Delta Sync",
                                     subtitle = if (config.isReadyForSync) {
-                                        "Runs autonomously over Wi-Fi / Tailscale and survives reboots. Idle runs upload 0 bytes."
+                                        "Scheduled catch-up sweep (${ScheduleDelayCalculator.formatIntervalLabel(config.syncIntervalMinutes)}). Idle runs upload 0 bytes."
                                     } else {
                                         "Configure Receiver URL, Token, and Device ID in the Receiver tab first."
                                     },
@@ -816,18 +926,29 @@ fun SettingsScreen(
                                     Spacer(modifier = Modifier.height(12.dp))
                                     HorizontalDivider(color = tokens.borderHairline)
                                     Spacer(modifier = Modifier.height(12.dp))
-                                    Text(
-                                        text = "Sync Interval",
-                                        fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 12.sp,
-                                        color = tokens.textSecondary
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Sync Interval (${ScheduleDelayCalculator.formatIntervalLabel(config.syncIntervalMinutes)})",
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 12.sp,
+                                            color = tokens.textSecondary,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        AimInfoBubble(
+                                            title = "Custom Periodic Interval",
+                                            body = "Pick a preset or choose Custom to enter any interval in minutes or hours (Android WorkManager requires at least 15 minutes)."
+                                        )
+                                    }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        listOf(15L to "15m", 60L to "1h", 180L to "3h", 360L to "6h").forEach { (mins, label) ->
+                                        listOf(15L to "15m", 60L to "1h", 180L to "3h").forEach { (mins, label) ->
                                             FilterChip(
-                                                selected = config.syncIntervalMinutes == mins,
+                                                selected = !customIntervalExpanded && config.syncIntervalMinutes == mins,
                                                 onClick = {
+                                                    customIntervalExpanded = false
                                                     persistConfig(config.copy(syncIntervalMinutes = mins), rescheduleWorker = true)
                                                 },
                                                 label = { Text(label, fontFamily = JetBrainsMonoFamily, fontSize = 11.sp) },
@@ -835,14 +956,159 @@ fun SettingsScreen(
                                             )
                                         }
                                     }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf(360L to "6h", 1440L to "24h").forEach { (mins, label) ->
+                                            FilterChip(
+                                                selected = !customIntervalExpanded && config.syncIntervalMinutes == mins,
+                                                onClick = {
+                                                    customIntervalExpanded = false
+                                                    persistConfig(config.copy(syncIntervalMinutes = mins), rescheduleWorker = true)
+                                                },
+                                                label = { Text(label, fontFamily = JetBrainsMonoFamily, fontSize = 11.sp) },
+                                                colors = chipColors
+                                            )
+                                        }
+                                        FilterChip(
+                                            selected = customIntervalExpanded || config.syncIntervalMinutes !in presetIntervals,
+                                            onClick = { customIntervalExpanded = true },
+                                            label = { Text("Custom", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp) },
+                                            colors = chipColors
+                                        )
+                                    }
+
+                                    if (customIntervalExpanded || config.syncIntervalMinutes !in presetIntervals) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        val parsedNum = customIntervalInput.trim().toLongOrNull()
+                                        val candidateMins = parsedNum?.let { if (customIntervalUnitIsHours) it * 60L else it }
+                                        val customValid = candidateMins != null &&
+                                            candidateMins >= DeltaSyncConfig.MIN_SYNC_INTERVAL_MINUTES &&
+                                            candidateMins <= DeltaSyncConfig.MAX_SYNC_INTERVAL_MINUTES
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            OutlinedTextField(
+                                                value = customIntervalInput,
+                                                onValueChange = { raw ->
+                                                    customIntervalInput = raw.filter { it.isDigit() }.take(5)
+                                                },
+                                                label = { Text("Every", maxLines = 1) },
+                                                singleLine = true,
+                                                isError = customIntervalInput.isNotBlank() && !customValid,
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                colors = inputColors,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            FilterChip(
+                                                selected = !customIntervalUnitIsHours,
+                                                onClick = { customIntervalUnitIsHours = false },
+                                                label = { Text("Min", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp) },
+                                                colors = chipColors
+                                            )
+                                            FilterChip(
+                                                selected = customIntervalUnitIsHours,
+                                                onClick = { customIntervalUnitIsHours = true },
+                                                label = { Text("Hrs", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp) },
+                                                colors = chipColors
+                                            )
+                                            Button(
+                                                onClick = {
+                                                    if (candidateMins != null) {
+                                                        persistConfig(
+                                                            config.copy(syncIntervalMinutes = candidateMins),
+                                                            rescheduleWorker = true
+                                                        )
+                                                        Toast.makeText(
+                                                            context,
+                                                            "Custom interval set to ${ScheduleDelayCalculator.formatIntervalLabel(candidateMins)}",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                },
+                                                enabled = customValid,
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = tokens.accent,
+                                                    contentColor = tokens.accentFg
+                                                ),
+                                                shape = RoundedCornerShape(10.dp)
+                                            ) {
+                                                Text("Set", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                            }
+                                        }
+                                        if (customIntervalInput.isNotBlank() && !customValid) {
+                                            Text(
+                                                text = "Enter between 15 min and 7 days (168 hrs).",
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontSize = 11.sp,
+                                                color = tokens.statusError
+                                            )
+                                        }
+                                    }
+
                                     Spacer(modifier = Modifier.height(10.dp))
+                                    val preferredTimeValid = config.preferredSyncTimeHhMm.isBlank() ||
+                                        ScheduleDelayCalculator.parseTimeHhMm(config.preferredSyncTimeHhMm) != null
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Preferred Start Time (Optional)",
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 12.sp,
+                                            color = tokens.textSecondary,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        AimInfoBubble(
+                                            title = "Preferred Start / Daily Clock Time",
+                                            body = "Optional 24-hour local time (HH:mm, e.g. 22:30 for nightly backups or 08:00 anchor). Aligns WorkManager's initial run delay to that clock time. Leave blank to start immediately."
+                                        )
+                                    }
+                                    OutlinedTextField(
+                                        value = config.preferredSyncTimeHhMm,
+                                        onValueChange = { next ->
+                                            val validOrBlank = next.isBlank() || ScheduleDelayCalculator.parseTimeHhMm(next) != null
+                                            persistConfig(
+                                                config.copy(preferredSyncTimeHhMm = next),
+                                                rescheduleWorker = validOrBlank
+                                            )
+                                        },
+                                        label = { Text("Start Time (HH:mm, 24h)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        placeholder = { Text("e.g. 22:30 (optional)") },
+                                        isError = !preferredTimeValid,
+                                        supportingText = {
+                                            Text(
+                                                text = when {
+                                                    !preferredTimeValid -> "Use 24-hour HH:mm format (e.g. 08:00 or 22:30)."
+                                                    config.preferredSyncTimeHhMm.isNotBlank() ->
+                                                        "Aligned to ${config.preferredSyncTimeHhMm.trim()} local clock."
+                                                    else -> "Blank = run on interval immediately without clock alignment."
+                                                },
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontSize = 11.sp
+                                            )
+                                        },
+                                        singleLine = true,
+                                        colors = inputColors,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+
+                            // 3. Shared Network & Power Constraints (applies to Instant + Periodic)
+                            if (config.autoSyncEnabled || config.instantSyncEnabled) {
+                                AimSectionLabel("Network & Power Constraints")
+                                AimGlassCard {
                                     SettingsToggleRow(
                                         title = "Require Unmetered Wi-Fi",
-                                        subtitle = "Disable to allow Tailscale or Cloudflare syncing over cellular.",
+                                        subtitle = "Disable to allow Tailscale or Cloudflare instant/periodic sync over cellular.",
                                         checked = config.requireUnmeteredWifi,
                                         switchColors = switchColors,
                                         infoTitle = "Unmetered Wi-Fi Constraint",
-                                        infoBody = "When enabled, WorkManager waits for Wi-Fi before uploading. Turn this OFF if you want automatic hourly deltas over cellular via Tailscale or Cloudflare Tunnel.",
+                                        infoBody = "Applies to both Instant Auto-Upload and Periodic Schedule. Turn OFF if you want calls/texts to upload immediately over cellular via Tailscale or Cloudflare Tunnel.",
                                         onCheckedChange = {
                                             persistConfig(config.copy(requireUnmeteredWifi = it), rescheduleWorker = true)
                                         }
@@ -860,7 +1126,7 @@ fun SettingsScreen(
                                     Spacer(modifier = Modifier.height(10.dp))
                                     SettingsToggleRow(
                                         title = "Require Charging",
-                                        subtitle = "Only run scheduled sync while plugged in.",
+                                        subtitle = "Only run background sync while plugged in.",
                                         checked = config.requireCharging,
                                         switchColors = switchColors,
                                         onCheckedChange = {
@@ -1173,7 +1439,7 @@ fun SettingsScreen(
                                         }
                                 ) {
                                     Text(
-                                        text = "A.I.M. Mobile Backup v0.3.0 · MIT License",
+                                        text = "A.I.M. Mobile Backup v0.3.1 · MIT License",
                                         fontFamily = InterFontFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.sp,

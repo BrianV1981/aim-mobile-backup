@@ -19,6 +19,7 @@ import com.example.smsbackuprestore.data.model.SyncedAudioManifest
 import com.example.smsbackuprestore.data.state.SyncHistoryStore
 import com.example.smsbackuprestore.data.state.WatermarkStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.InputStream
 import java.text.SimpleDateFormat
@@ -69,7 +70,7 @@ class DeltaSyncCoordinator(
         maxBatchesPerRun: Int = 5,
         trigger: SyncTrigger = SyncTrigger.MANUAL,
         onStageUpdate: (stage: String, detail: String) -> Unit = { _, _ -> }
-    ): DeltaSyncRunOutcome {
+    ): DeltaSyncRunOutcome = SyncExecutionLock.mutex.withLock {
         val startedAtMs = System.currentTimeMillis()
         val errors = config.validationErrors()
         if (errors.isNotEmpty()) {
@@ -81,7 +82,7 @@ class DeltaSyncCoordinator(
                 outcome = SyncOutcomeStatus.FAILED,
                 errorMessage = reason
             )
-            return DeltaSyncRunOutcome.Failed(
+            return@withLock DeltaSyncRunOutcome.Failed(
                 reason = reason,
                 retryable = false
             )
@@ -194,7 +195,7 @@ class DeltaSyncCoordinator(
                                 counts = DeltaCounts(totalSms, totalMms, totalMedia, totalCalls, totalAudio),
                                 errorMessage = reason
                             )
-                            return DeltaSyncRunOutcome.Failed(
+                            return@withLock DeltaSyncRunOutcome.Failed(
                                 reason = reason,
                                 retryable = true,
                                 batchesCommittedBeforeFailure = batchesCommitted
@@ -224,7 +225,7 @@ class DeltaSyncCoordinator(
                             counts = DeltaCounts(totalSms, totalMms, totalMedia, totalCalls, totalAudio),
                             errorMessage = uploadResult.reason
                         )
-                        return DeltaSyncRunOutcome.Failed(
+                        return@withLock DeltaSyncRunOutcome.Failed(
                             reason = uploadResult.reason,
                             retryable = uploadResult.retryable,
                             batchesCommittedBeforeFailure = batchesCommitted
@@ -254,7 +255,7 @@ class DeltaSyncCoordinator(
                 deviceId = config.deviceId.trim(),
                 outcome = SyncOutcomeStatus.UP_TO_DATE
             )
-            return DeltaSyncRunOutcome.UpToDate
+            return@withLock DeltaSyncRunOutcome.UpToDate
         }
 
         val counts = DeltaCounts(
@@ -275,7 +276,7 @@ class DeltaSyncCoordinator(
             bytesSent = totalBytesSent,
             counts = counts
         )
-        return DeltaSyncRunOutcome.Synced(
+        DeltaSyncRunOutcome.Synced(
             batchesSent = batchesCommitted,
             lastReceipt = finalReceipt,
             totalCounts = counts,

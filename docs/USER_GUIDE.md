@@ -68,12 +68,14 @@ adb shell appops set com.aim.mobilebackup READ_RESTRICTED_MESSAGES allow
 
 ---
 
-## 5. Background Reliability (Samsung One UI & Android 14/15)
+## 5. Instant Event-Driven Auto-Upload, Custom Schedule & Samsung Reliability
 
-Samsung One UI's **Deep Sleep** and Android Doze mode can silently defer or stall periodic `WorkManager` jobs:
-1. Open **Settings → Schedule → Background Reliability Guardrails**.
-2. Tap **Disable Battery Optimization** (1-tap system prompt) until the badge reads **`EXEMPT`**.
-3. On Android 13+, tap **Enable Failure Alerts** (`POST_NOTIFICATIONS`) so A.I.M. Mobile Backup notifies you **only when a scheduled background sync fails** (e.g. receiver offline, `HTTP 401`, `HTTP 413`, or `HTTP 500`). Alerts automatically clear on the next successful sync.
+- **Instant Auto-Upload (New Call / Text Trigger):** Enable **Upload on New Call or Text** in **Settings → Schedule**. Uses Android's OS-backed `WorkManager` `ContentUriTrigger` watching `Telephony.Sms`, `Telephony.Mms` (including unlocked RCS), and `CallLog.Calls` with a configurable debounce (`15s` / `30s` / `60s`, default `30s` so TalkerACR finishes writing `.amr` + `.props/*.json` and rapid texts coalesce into one ZIP). Automatically re-arms after every upload and survives reboots.
+- **Custom Schedule:** Pick any preset (`15m`, `1h`, `3h`, `6h`, `24h`) or select **Custom** for any arbitrary interval (`>= 15 min` up to `7 days`), plus an optional 24-hour **Preferred Start Time (`HH:mm`)** to align WorkManager's initial run to a specific local clock time (e.g., `22:30`).
+- **Samsung One UI Deep Sleep & Failure Alerts:**
+  1. Open **Settings → Schedule → Background Reliability Guardrails**.
+  2. Tap **Disable Battery Optimization** (1-tap system prompt) until the badge reads **`EXEMPT`**.
+  3. On Android 13+, tap **Enable Failure Alerts** (`POST_NOTIFICATIONS`) so A.I.M. Mobile Backup notifies you **only when a background sync fails** (e.g. receiver offline, `HTTP 401`, `HTTP 413`, or `HTTP 500`). Alerts automatically clear on the next successful sync.
 
 ---
 

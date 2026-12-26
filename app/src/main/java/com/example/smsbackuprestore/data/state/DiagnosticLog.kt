@@ -65,8 +65,10 @@ object DiagnosticLog {
     ): String {
         val sb = StringBuilder()
         sb.appendLine("=== A.I.M. Mobile Backup Diagnostic Report ===")
-        sb.appendLine("App Version: 0.3.0")
+        sb.appendLine("App Version: 0.3.1")
         sb.appendLine("UI Theme: ${config.uiTheme}")
+        sb.appendLine("Instant Auto-Upload: ${config.instantSyncEnabled} (debounce=${config.instantSyncDebounceSeconds}s)")
+        sb.appendLine("Periodic Schedule: ${config.autoSyncEnabled} (interval=${config.syncIntervalMinutes}m, preferredTime=${config.preferredSyncTimeHhMm.ifBlank { "<none>" }})")
         sb.appendLine("Manual Default SMS for RCS: ${config.manualDefaultSmsForRcs}")
         sb.appendLine("Generated: ${timestampUtc()}")
         sb.appendLine("Server URL: ${config.serverUrl.ifBlank { "<empty>" }}")

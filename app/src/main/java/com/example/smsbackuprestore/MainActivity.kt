@@ -34,6 +34,7 @@ import com.example.smsbackuprestore.data.state.DiagnosticLog
 import com.example.smsbackuprestore.data.state.SyncConfigStore
 import com.example.smsbackuprestore.ui.theme.AdFreeSmsBackupTheme
 import com.example.smsbackuprestore.ui.theme.AimUiTheme
+import com.example.smsbackuprestore.worker.WorkManagerHelper
 import java.io.File
 
 class MainActivity : FragmentActivity() {
@@ -41,6 +42,8 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
 
         DiagnosticLog.installCrashHandler(File(filesDir, SyncConfigStore.STATE_DIR_NAME))
+        val startupConfig = SyncConfigStore(this).loadConfig()
+        WorkManagerHelper.ensureInstantWatcherArmed(applicationContext, startupConfig)
 
         enableEdgeToEdge()
         setContent {

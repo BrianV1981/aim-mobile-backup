@@ -36,6 +36,11 @@ class BackupWorker(
         val configStore = SyncConfigStore(appContext)
         val config = configStore.loadConfig()
         val historyStore = configStore.createSyncHistoryStore()
+        val trigger = if (inputData.getString(WorkManagerHelper.KEY_SYNC_TRIGGER) == WorkManagerHelper.TRIGGER_INSTANT) {
+            SyncTrigger.INSTANT
+        } else {
+            SyncTrigger.SCHEDULED
+        }
 
         val hasSmsPerm = ContextCompat.checkSelfPermission(
             appContext, Manifest.permission.READ_SMS
@@ -75,20 +80,35 @@ class BackupWorker(
             },
             planAudioBatch = { cfg, manifest -> talkerEngine.planAudioBatch(cfg, manifest) },
             maxBatchesPerRun = 5,
-            trigger = SyncTrigger.SCHEDULED
+            trigger = trigger
         )
+
+        fun rearmInstantWatcherIfEnabled() {
+            if (trigger == SyncTrigger.INSTANT) {
+                val latestConfig = configStore.loadConfig()
+                if (latestConfig.instantSyncEnabled && latestConfig.isReadyForSync) {
+                    WorkManagerHelper.scheduleInstantSyncWatcher(
+                        context = appContext,
+                        config = latestConfig,
+                        replaceExisting = true
+                    )
+                }
+            }
+        }
 
         return when (outcome) {
             is DeltaSyncRunOutcome.UpToDate -> {
                 SyncNotificationHelper.cancelFailureNotification(appContext)
-                Log.i(TAG, "Delta sync complete: already up to date.")
+                rearmInstantWatcherIfEnabled()
+                Log.i(TAG, "Delta sync ($trigger) complete: already up to date.")
                 Result.success()
             }
             is DeltaSyncRunOutcome.Synced -> {
                 SyncNotificationHelper.cancelFailureNotification(appContext)
+                rearmInstantWatcherIfEnabled()
                 Log.i(
                     TAG,
-                    "Delta sync ACK verified: batches=${outcome.batchesSent}, bundle=${outcome.lastReceipt.bundleId}, remainingAudio=${outcome.remainingAudioFiles}"
+                    "Delta sync ($trigger) ACK verified: batches=${outcome.batchesSent}, bundle=${outcome.lastReceipt.bundleId}, remainingAudio=${outcome.remainingAudioFiles}"
                 )
                 Result.success()
             }
@@ -99,8 +119,13 @@ class BackupWorker(
                     reason = outcome.reason,
                     retryable = outcome.retryable
                 )
-                Log.w(TAG, "Delta sync failed (retryable=${outcome.retryable}): ${outcome.reason}")
-                if (outcome.retryable) Result.retry() else Result.failure()
+                Log.w(TAG, "Delta sync ($trigger) failed (retryable=${outcome.retryable}, attempt=$runAttemptCount): ${outcome.reason}")
+                if (outcome.retryable && (trigger != SyncTrigger.INSTANT || runAttemptCount < 3)) {
+                    Result.retry()
+                } else {
+                    rearmInstantWatcherIfEnabled()
+                    Result.failure()
+                }
             }
         }
     }

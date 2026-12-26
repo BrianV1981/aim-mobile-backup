@@ -31,6 +31,12 @@ class SyncConfigStore(private val context: Context) {
             ),
             autoSyncEnabled = prefs.getBoolean(KEY_AUTO_SYNC_ENABLED, false),
             syncIntervalMinutes = prefs.getLong(KEY_SYNC_INTERVAL_MINUTES, 60L),
+            preferredSyncTimeHhMm = prefs.getString(KEY_PREFERRED_SYNC_TIME, "") ?: "",
+            instantSyncEnabled = prefs.getBoolean(KEY_INSTANT_SYNC_ENABLED, false),
+            instantSyncDebounceSeconds = prefs.getLong(
+                KEY_INSTANT_SYNC_DEBOUNCE_SECONDS,
+                DeltaSyncConfig.DEFAULT_INSTANT_SYNC_DEBOUNCE_SECONDS
+            ),
             requireUnmeteredWifi = prefs.getBoolean(KEY_REQUIRE_WIFI, true),
             requireBatteryNotLow = prefs.getBoolean(KEY_REQUIRE_BATTERY_NOT_LOW, true),
             requireCharging = prefs.getBoolean(KEY_REQUIRE_CHARGING, false),
@@ -55,6 +61,9 @@ class SyncConfigStore(private val context: Context) {
             .putInt(KEY_MAX_AUDIO_BATCH_COUNT, config.maxAudioBatchCount)
             .putBoolean(KEY_AUTO_SYNC_ENABLED, config.autoSyncEnabled)
             .putLong(KEY_SYNC_INTERVAL_MINUTES, config.syncIntervalMinutes)
+            .putString(KEY_PREFERRED_SYNC_TIME, config.preferredSyncTimeHhMm.trim())
+            .putBoolean(KEY_INSTANT_SYNC_ENABLED, config.instantSyncEnabled)
+            .putLong(KEY_INSTANT_SYNC_DEBOUNCE_SECONDS, config.instantSyncDebounceSeconds)
             .putBoolean(KEY_REQUIRE_WIFI, config.requireUnmeteredWifi)
             .putBoolean(KEY_REQUIRE_BATTERY_NOT_LOW, config.requireBatteryNotLow)
             .putBoolean(KEY_REQUIRE_CHARGING, config.requireCharging)
@@ -90,6 +99,9 @@ class SyncConfigStore(private val context: Context) {
         private const val KEY_MAX_AUDIO_BATCH_COUNT = "max_audio_batch_count"
         private const val KEY_AUTO_SYNC_ENABLED = "auto_backup_enabled"
         private const val KEY_SYNC_INTERVAL_MINUTES = "auto_sync_interval_minutes"
+        private const val KEY_PREFERRED_SYNC_TIME = "preferred_sync_time_hhmm"
+        private const val KEY_INSTANT_SYNC_ENABLED = "instant_sync_enabled"
+        private const val KEY_INSTANT_SYNC_DEBOUNCE_SECONDS = "instant_sync_debounce_seconds"
         private const val KEY_REQUIRE_WIFI = "auto_backup_wifi"
         private const val KEY_REQUIRE_BATTERY_NOT_LOW = "auto_backup_battery_not_low"
         private const val KEY_REQUIRE_CHARGING = "auto_backup_charging"

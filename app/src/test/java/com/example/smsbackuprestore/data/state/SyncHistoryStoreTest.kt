@@ -87,6 +87,20 @@ class SyncHistoryStoreTest {
         assertTrue(store.readEntries().isEmpty())
     }
 
+    @Test
+    fun instantTrigger_roundTripsCleanlyInJsonLedger() {
+        val dir = tempFolder.newFolder("instant_trigger_history")
+        val store = SyncHistoryStore(dir)
+        store.append(
+            sampleEntry(id = "instant-1", outcome = SyncOutcomeStatus.SYNCED, bytes = 2048L)
+                .copy(trigger = SyncTrigger.INSTANT)
+        )
+
+        val reloaded = SyncHistoryStore(dir).readEntries()
+        assertEquals(1, reloaded.size)
+        assertEquals(SyncTrigger.INSTANT, reloaded.first().trigger)
+    }
+
     private fun sampleEntry(
         id: String,
         outcome: SyncOutcomeStatus,

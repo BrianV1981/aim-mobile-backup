@@ -29,6 +29,9 @@ data class DeltaSyncConfig(
     val maxAudioBatchCount: Int = DEFAULT_MAX_AUDIO_BATCH_COUNT,
     val autoSyncEnabled: Boolean = false,
     val syncIntervalMinutes: Long = 60L,
+    val preferredSyncTimeHhMm: String = "",
+    val instantSyncEnabled: Boolean = false,
+    val instantSyncDebounceSeconds: Long = DEFAULT_INSTANT_SYNC_DEBOUNCE_SECONDS,
     val requireUnmeteredWifi: Boolean = true,
     val requireBatteryNotLow: Boolean = true,
     val requireCharging: Boolean = false,
@@ -59,6 +62,9 @@ data class DeltaSyncConfig(
         const val DEFAULT_MAX_AUDIO_BATCH_BYTES = 50L * 1024L * 1024L // 50 MB
         const val MAX_SINGLE_AUDIO_ITEM_BYTES = 200L * 1024L * 1024L // Guard below server 250 MB HTTP 413
         const val DEFAULT_MAX_AUDIO_BATCH_COUNT = 200
+        const val DEFAULT_INSTANT_SYNC_DEBOUNCE_SECONDS = 30L
+        const val MIN_SYNC_INTERVAL_MINUTES = 15L
+        const val MAX_SYNC_INTERVAL_MINUTES = 7L * 24L * 60L // 7 days
     }
 }
 
@@ -149,7 +155,8 @@ data class DeltaAckReceipt(
 @Serializable
 enum class SyncTrigger {
     @SerialName("manual") MANUAL,
-    @SerialName("scheduled") SCHEDULED
+    @SerialName("scheduled") SCHEDULED,
+    @SerialName("instant") INSTANT
 }
 
 @Serializable

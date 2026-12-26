@@ -85,6 +85,7 @@ import com.example.smsbackuprestore.ui.theme.LocalAimTokens
 import com.example.smsbackuprestore.ui.viewmodel.BackupViewModel
 import com.example.smsbackuprestore.ui.viewmodel.DeltaSyncUiState
 import com.example.smsbackuprestore.ui.viewmodel.ReceiverHealthUiState
+import com.example.smsbackuprestore.worker.ScheduleDelayCalculator
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -184,7 +185,7 @@ fun DashboardScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "4-STREAM DELTA SHIPPER · v0.3.0",
+                                text = "4-STREAM DELTA SHIPPER · v0.3.1",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
                                 letterSpacing = 0.7.sp,
@@ -260,11 +261,24 @@ fun DashboardScreen(
                             maxLines = 1
                         )
                     }
-                    val scheduleText = if (uiState.config.autoSyncEnabled) {
-                        "WORKMANAGER: EVERY ${uiState.config.syncIntervalMinutes}M · " +
-                            if (uiState.config.requireUnmeteredWifi) "WI-FI ONLY" else "ANY NETWORK"
-                    } else {
-                        "WORKMANAGER: MANUAL ONLY · ENABLE IN SCHEDULE TAB"
+                    val netLabel = if (uiState.config.requireUnmeteredWifi) "WI-FI ONLY" else "ANY NETWORK"
+                    val periodicLabel = if (uiState.config.autoSyncEnabled) {
+                        val interval = ScheduleDelayCalculator.formatIntervalLabel(uiState.config.syncIntervalMinutes)
+                        val anchor = uiState.config.preferredSyncTimeHhMm.trim()
+                        if (anchor.isNotBlank() && ScheduleDelayCalculator.parseTimeHhMm(anchor) != null) {
+                            "EVERY $interval @ $anchor"
+                        } else {
+                            "EVERY $interval"
+                        }
+                    } else null
+                    val instantLabel = if (uiState.config.instantSyncEnabled) {
+                        "INSTANT (${uiState.config.instantSyncDebounceSeconds}s)"
+                    } else null
+                    val scheduleText = when {
+                        instantLabel != null && periodicLabel != null -> "$instantLabel + $periodicLabel · $netLabel"
+                        instantLabel != null -> "$instantLabel ON CALL/TEXT · $netLabel"
+                        periodicLabel != null -> "SCHEDULE: $periodicLabel · $netLabel"
+                        else -> "WORKMANAGER: MANUAL ONLY · ENABLE IN SCHEDULE TAB"
                     }
                     Text(
                         text = scheduleText,

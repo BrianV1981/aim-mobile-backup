@@ -338,6 +338,11 @@ private fun HistoryEntryCard(entry: SyncHistoryEntry) {
     val triggerLabel = when (entry.trigger) {
         SyncTrigger.MANUAL -> "MANUAL"
         SyncTrigger.SCHEDULED -> "SCHEDULED"
+        SyncTrigger.INSTANT -> "INSTANT"
+    }
+    val triggerColor = when (entry.trigger) {
+        SyncTrigger.INSTANT -> tokens.accent
+        else -> tokens.textSecondary
     }
 
     AimGlassCard(
@@ -349,7 +354,7 @@ private fun HistoryEntryCard(entry: SyncHistoryEntry) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             AimMonospacePill(text = outcomeLabel, accentColor = outcomeColor, leadingDot = true)
-            AimMonospacePill(text = triggerLabel, accentColor = tokens.textSecondary)
+            AimMonospacePill(text = triggerLabel, accentColor = triggerColor)
             Spacer(modifier = Modifier.weight(1f))
             Text(
                 text = formatHistoryDuration(entry.durationMs),

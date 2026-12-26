@@ -177,12 +177,12 @@ fun UserGuideScreen(
                     )
                 }
 
-                AimSectionLabel("6 · Samsung One UI & Background Reliability")
+                AimSectionLabel("6 · Instant Auto-Upload, Custom Schedule & Samsung Reliability")
                 AimGlassCard {
                     GuideBodyText(
-                        "Samsung Deep Sleep can silently pause WorkManager. In Settings → Schedule:\n\n" +
-                            "• Tap 'Disable Battery Optimization' until the pill shows EXEMPT.\n" +
-                            "• Enable 'Failure Alert Notifications' (Android 13+) so you get alerted ONLY when a scheduled sync fails. Alerts auto-clear on the next successful sync."
+                        "• Instant Auto-Upload: Enable 'Upload on New Call or Text' in Schedule to arm Android's native ContentUriTrigger watcher. A 30s debounce lets TalkerACR finish saving .amr/.props audio and bundles rapid texts together.\n" +
+                            "• Custom Schedule: Pick a preset (15m–24h) or tap Custom to enter any interval (>= 15 min) plus an optional 24h HH:mm Preferred Start Time.\n" +
+                            "• Samsung One UI Deep Sleep: Tap 'Disable Battery Optimization' until the pill shows EXEMPT, and enable 'Failure Alert Notifications' (Android 13+) for silent-success alerts."
                     )
                 }
 
