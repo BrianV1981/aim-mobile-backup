@@ -38,7 +38,7 @@ object AudioSourceRegistry {
             id = ID_AIM_RECORDER,
             displayName = "A.I.M. Recorder",
             shortBadge = "A.I.M. RECORDER",
-            formatHint = ".m4a · INSTANT",
+            formatHint = ".m4a/.ogg/.flac · INSTANT",
             relativeSubpaths = listOf("Documents/AIMRecorder/All"),
             supportsInstantHandshake = true
         ),

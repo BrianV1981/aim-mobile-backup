@@ -6,6 +6,12 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 
+data class AudioAttachmentRef(
+    val relativePath: String,
+    val sizeBytes: Long,
+    val sourceRef: String
+)
+
 data class DiscoveredAudioFile(
     val fileName: String,
     val relativePath: String,
@@ -14,10 +20,11 @@ data class DiscoveredAudioFile(
     val sourceRef: String,
     val sidecarRelativePath: String? = null,
     val sidecarSizeBytes: Long = 0L,
-    val sidecarSourceRef: String? = null
+    val sidecarSourceRef: String? = null,
+    val attachments: List<AudioAttachmentRef> = emptyList()
 ) {
     val totalBytesWithSidecar: Long
-        get() = sizeBytes + sidecarSizeBytes
+        get() = sizeBytes + sidecarSizeBytes + attachments.sumOf { it.sizeBytes }
 }
 
 data class AudioBatchPlan(
@@ -40,7 +47,8 @@ data class AudioBatchPlan(
  */
 object TalkerAcrDiffPlanner {
 
-    private val SUPPORTED_AUDIO_EXTENSIONS = setOf("amr", "m4a", "wav", "mp3", "ogg", "3gp", "aac")
+    private val SUPPORTED_AUDIO_EXTENSIONS = setOf("amr", "m4a", "wav", "mp3", "ogg", "3gp", "aac", "flac")
+    private val SUPPORTED_ATTACHMENT_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
     private val ISO_DATE_REGEX = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$")
     private val FILENAME_DATE_REGEX = Regex("(20\\d{2})[-_]?([01]\\d)[-_]?([0-3]\\d)")
 
@@ -49,6 +57,13 @@ object TalkerAcrDiffPlanner {
         if (dotIdx <= 0 || dotIdx == fileName.lastIndex) return false
         val ext = fileName.substring(dotIdx + 1).lowercase(Locale.US)
         return ext in SUPPORTED_AUDIO_EXTENSIONS
+    }
+
+    fun isSupportedBookmarkAttachmentName(fileName: String): Boolean {
+        val dotIdx = fileName.lastIndexOf('.')
+        if (dotIdx <= 0 || dotIdx == fileName.lastIndex) return false
+        val ext = fileName.substring(dotIdx + 1).lowercase(Locale.US)
+        return ext in SUPPORTED_ATTACHMENT_EXTENSIONS
     }
 
     /**

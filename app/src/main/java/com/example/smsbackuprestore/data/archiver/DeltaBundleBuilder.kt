@@ -31,13 +31,19 @@ import java.util.TimeZone
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
+data class AudioAttachmentStream(
+    val relativePath: String,
+    val openStream: () -> InputStream?
+)
+
 data class AudioPayloadItem(
     val relativePath: String,
     val sizeBytes: Long,
     val lastModifiedMs: Long,
     val openAudioStream: () -> InputStream?,
     val sidecarRelativePath: String? = null,
-    val openSidecarStream: (() -> InputStream?)? = null
+    val openSidecarStream: (() -> InputStream?)? = null,
+    val attachmentStreams: List<AudioAttachmentStream> = emptyList()
 )
 
 sealed class DeltaBundleResult {
@@ -231,6 +237,15 @@ class DeltaBundleBuilder {
                                 if (sidecarPath != null && sidecarOpener != null && sidecarPath !in usedZipPaths) {
                                     if (writeStreamEntryIfReadable(zos, sidecarPath, sidecarOpener) >= 0L) {
                                         usedZipPaths.add(sidecarPath)
+                                    }
+                                }
+
+                                for (attachment in audio.attachmentStreams) {
+                                    val attPath = normalizeAndValidateRelativeZipPath(attachment.relativePath)
+                                    if (attPath !in usedZipPaths) {
+                                        if (writeStreamEntryIfReadable(zos, attPath, attachment.openStream) >= 0L) {
+                                            usedZipPaths.add(attPath)
+                                        }
                                     }
                                 }
                             }

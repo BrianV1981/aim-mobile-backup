@@ -197,7 +197,7 @@ fun DashboardScreen(
                                 stepIncrement = AimMatrixScramble.BUTTON_STEP
                             )
                             Text(
-                                text = "4-STREAM DELTA SHIPPER · v0.6.0",
+                                text = "4-STREAM DELTA SHIPPER · v0.6.1",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
                                 letterSpacing = 0.7.sp,

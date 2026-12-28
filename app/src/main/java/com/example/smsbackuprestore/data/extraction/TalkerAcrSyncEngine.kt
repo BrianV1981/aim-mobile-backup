@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
+import com.example.smsbackuprestore.data.archiver.AudioAttachmentStream
 import com.example.smsbackuprestore.data.archiver.AudioPayloadItem
 import com.example.smsbackuprestore.data.archiver.DeltaXmlSerializer
 import com.example.smsbackuprestore.data.model.DeltaSyncConfig
@@ -163,6 +164,12 @@ class TalkerAcrSyncEngine(private val context: Context) {
                 sidecarRelativePath = item.sidecarRelativePath,
                 openSidecarStream = item.sidecarSourceRef?.let { ref ->
                     { openReadOnlyStream(ref, isSaf) }
+                },
+                attachmentStreams = item.attachments.map { att ->
+                    AudioAttachmentStream(
+                        relativePath = att.relativePath,
+                        openStream = { openReadOnlyStream(att.sourceRef, isSaf) }
+                    )
                 }
             )
         }
@@ -224,21 +231,46 @@ class TalkerAcrSyncEngine(private val context: Context) {
         }
 
         val sidecarByName = hashMapOf<String, SafRow>()
+        val mediaRows = mutableListOf<SafRow>()
         val resolvedPropsDocId = propsDocId
         if (resolvedPropsDocId != null) {
+            var mediaDocId: String? = null
             val propsChildrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, resolvedPropsDocId)
             resolver.query(propsChildrenUri, projection, null, null, null)?.use { cursor ->
                 val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
                 val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
                 val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
                 val modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
                 while (cursor.moveToNext()) {
                     val docId = if (idIdx != -1) cursor.getString(idIdx) else continue
                     val name = if (nameIdx != -1) cursor.getString(nameIdx) else continue
+                    val mime = if (mimeIdx != -1) cursor.getString(mimeIdx) else ""
                     val size = if (sizeIdx != -1 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else 0L
                     val lastMod = if (modIdx != -1 && !cursor.isNull(modIdx)) cursor.getLong(modIdx) else 0L
-                    if (name.endsWith(".json", ignoreCase = true)) {
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR && name == "media") {
+                        mediaDocId = docId
+                    } else if (name.endsWith(".json", ignoreCase = true)) {
                         sidecarByName[name] = SafRow(docId, name, size, lastMod)
+                    }
+                }
+            }
+            val resolvedMediaDocId = mediaDocId
+            if (resolvedMediaDocId != null) {
+                val mediaChildrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, resolvedMediaDocId)
+                resolver.query(mediaChildrenUri, projection, null, null, null)?.use { cursor ->
+                    val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                    val modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                    while (cursor.moveToNext()) {
+                        val docId = if (idIdx != -1) cursor.getString(idIdx) else continue
+                        val name = if (nameIdx != -1) cursor.getString(nameIdx) else continue
+                        val size = if (sizeIdx != -1 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else 0L
+                        val lastMod = if (modIdx != -1 && !cursor.isNull(modIdx)) cursor.getLong(modIdx) else 0L
+                        if (TalkerAcrDiffPlanner.isSupportedBookmarkAttachmentName(name)) {
+                            mediaRows.add(SafRow(docId, name, size, lastMod))
+                        }
                     }
                 }
             }
@@ -253,6 +285,17 @@ class TalkerAcrSyncEngine(private val context: Context) {
                 DocumentsContract.buildDocumentUriUsingTree(treeUri, it.docId).toString()
             }
             val safeSidecarName = sidecar?.let { DeltaXmlSerializer.sanitizePathSegment(it.name) }
+            val matchedAttachments = mediaRows
+                .filter { it.name.startsWith("${stem}_") || it.name.startsWith("${row.name}_") }
+                .sortedBy { it.name }
+                .map { att ->
+                    val safeAttName = DeltaXmlSerializer.sanitizePathSegment(att.name)
+                    AudioAttachmentRef(
+                        relativePath = "$ZIP_AUDIO_PREFIX/.props/media/$safeAttName",
+                        sizeBytes = att.sizeBytes,
+                        sourceRef = DocumentsContract.buildDocumentUriUsingTree(treeUri, att.docId).toString()
+                    )
+                }
 
             DiscoveredAudioFile(
                 fileName = row.name,
@@ -262,7 +305,8 @@ class TalkerAcrSyncEngine(private val context: Context) {
                 sourceRef = docUri,
                 sidecarRelativePath = safeSidecarName?.let { "$ZIP_AUDIO_PREFIX/.props/$it" },
                 sidecarSizeBytes = sidecar?.sizeBytes ?: 0L,
-                sidecarSourceRef = sidecarUri
+                sidecarSourceRef = sidecarUri,
+                attachments = matchedAttachments
             )
         }
     }
@@ -337,10 +381,19 @@ class TalkerAcrSyncEngine(private val context: Context) {
 
             val propsDir = File(talkerDir, ".props")
             val sidecarMap = hashMapOf<String, File>()
+            val mediaFiles = mutableListOf<File>()
             if (propsDir.exists() && propsDir.isDirectory) {
                 propsDir.listFiles()?.forEach { propFile ->
                     if (propFile.isFile && propFile.name.endsWith(".json", ignoreCase = true)) {
                         sidecarMap[propFile.name] = propFile
+                    }
+                }
+                val mediaDir = File(propsDir, "media")
+                if (mediaDir.exists() && mediaDir.isDirectory) {
+                    mediaDir.listFiles()?.forEach { mediaFile ->
+                        if (mediaFile.isFile && TalkerAcrDiffPlanner.isSupportedBookmarkAttachmentName(mediaFile.name)) {
+                            mediaFiles.add(mediaFile)
+                        }
                     }
                 }
             }
@@ -355,6 +408,17 @@ class TalkerAcrSyncEngine(private val context: Context) {
                 val stem = fileName.substringBeforeLast('.')
                 val matchedSidecar = sidecarMap["$fileName.json"] ?: sidecarMap["$stem.json"]
                 val safeSidecarName = matchedSidecar?.let { DeltaXmlSerializer.sanitizePathSegment(it.name) }
+                val matchedAttachments = mediaFiles
+                    .filter { it.name.startsWith("${stem}_") || it.name.startsWith("${fileName}_") }
+                    .sortedBy { it.name }
+                    .map { attFile ->
+                        val safeAttName = DeltaXmlSerializer.sanitizePathSegment(attFile.name)
+                        AudioAttachmentRef(
+                            relativePath = "$ZIP_AUDIO_PREFIX/.props/media/$safeAttName",
+                            sizeBytes = attFile.length(),
+                            sourceRef = attFile.absolutePath
+                        )
+                    }
 
                 results.add(
                     DiscoveredAudioFile(
@@ -365,7 +429,8 @@ class TalkerAcrSyncEngine(private val context: Context) {
                         sourceRef = file.absolutePath,
                         sidecarRelativePath = safeSidecarName?.let { "$ZIP_AUDIO_PREFIX/.props/$it" },
                         sidecarSizeBytes = matchedSidecar?.length() ?: 0L,
-                        sidecarSourceRef = matchedSidecar?.absolutePath
+                        sidecarSourceRef = matchedSidecar?.absolutePath,
+                        attachments = matchedAttachments
                     )
                 )
             }

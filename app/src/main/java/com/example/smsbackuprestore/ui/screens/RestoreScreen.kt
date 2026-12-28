@@ -210,7 +210,7 @@ fun RestoreScreen(
                                 stepIncrement = AimMatrixScramble.BUTTON_STEP
                             )
                             Text(
-                                text = "ZERO-DELETION · DUPLICATE-SAFE · v0.6.0",
+                                text = "ZERO-DELETION · DUPLICATE-SAFE · v0.6.1",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
                                 color = tokens.accent,

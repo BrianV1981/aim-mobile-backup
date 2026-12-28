@@ -1,10 +1,13 @@
 package com.example.smsbackuprestore.data.extraction
 
+import com.example.smsbackuprestore.data.archiver.AudioAttachmentStream
 import com.example.smsbackuprestore.data.archiver.AudioPayloadItem
 import com.example.smsbackuprestore.data.archiver.DeltaBundleBuilder
 import com.example.smsbackuprestore.data.archiver.DeltaBundleResult
 import com.example.smsbackuprestore.data.model.SyncWatermarks
+import com.example.smsbackuprestore.data.restore.DeltaBundleReader
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -188,5 +191,104 @@ class TalkerAcrSyncEngineTest {
             val zippedJson = zf.getInputStream(sidecarEntry).bufferedReader().use { it.readText() }
             assertEquals(v2SidecarJson, zippedJson)
         }
+    }
+
+    @Test
+    fun schemaV21_discoversFlacAndBookmarkMediaAttachmentsAndRoundTripsThroughRestoreReader() = runTest {
+        val storageRoot = tempFolder.newFolder("emulated_v21")
+        val stagingDir = tempFolder.newFolder("staging_v21")
+        val restoreOut = tempFolder.newFolder("restore_v21")
+        val aimDir = File(storageRoot, "Documents/AIMRecorder/All").apply { mkdirs() }
+        val aimProps = File(aimDir, ".props").apply { mkdirs() }
+        val aimMedia = File(aimProps, "media").apply { mkdirs() }
+
+        val stem = "memo_20261228-194500_roof_walk"
+        val flacBytes = "fLaC-LOSSLESS-MONO-STREAM".toByteArray()
+        val photo1Bytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 11, 22, 33)
+        val photo2Bytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 44, 55, 66)
+
+        val flacFile = File(aimDir, "$stem.flac").apply {
+            writeBytes(flacBytes)
+            setLastModified(1_766_951_100_000L)
+        }
+        val sidecarJson = """
+            {
+              "schema_version": "2.1",
+              "recorder": "aim-recorder",
+              "codec": "flac",
+              "location": {"lat": 27.9506, "lon": -82.4572, "accuracy_m": 12.5, "label": "Tampa, FL"},
+              "bookmarks": [
+                {"offset_ms": 4200, "label": "East ridge", "attachment": ".props/media/${stem}_4200.jpg"},
+                {"offset_ms": 18500, "label": "Chimney flashing", "attachment": ".props/media/${stem}_18500.jpg"}
+              ]
+            }
+        """.trimIndent()
+        File(aimProps, "$stem.json").writeText(sidecarJson)
+        File(aimMedia, "${stem}_4200.jpg").writeBytes(photo1Bytes)
+        File(aimMedia, "${stem}_18500.jpg").writeBytes(photo2Bytes)
+        // Unrelated bookmark photo belonging to another recording must NOT attach to this stem
+        File(aimMedia, "other_recording_1000.jpg").writeBytes(byteArrayOf(1, 2, 3))
+
+        val discovered = TalkerAcrSyncEngine.discoverAcrossNativeDirs(
+            TalkerAcrSyncEngine.resolveDefaultTalkerDirs(storageRoot)
+        )
+        assertEquals(1, discovered.size)
+        val item = discovered.single()
+        assertEquals(flacFile.name, item.fileName)
+        assertEquals(2, item.attachments.size)
+        assertEquals(
+            listOf(
+                "audio/TalkerACR/All/.props/media/${stem}_18500.jpg",
+                "audio/TalkerACR/All/.props/media/${stem}_4200.jpg"
+            ),
+            item.attachments.map { it.relativePath }
+        )
+
+        val payload = AudioPayloadItem(
+            relativePath = item.relativePath,
+            sizeBytes = item.sizeBytes,
+            lastModifiedMs = item.lastModifiedMs,
+            openAudioStream = { FileInputStream(File(item.sourceRef)) },
+            sidecarRelativePath = item.sidecarRelativePath,
+            openSidecarStream = item.sidecarSourceRef?.let { ref -> { FileInputStream(File(ref)) } },
+            attachmentStreams = item.attachments.map { att ->
+                AudioAttachmentStream(att.relativePath) { FileInputStream(File(att.sourceRef)) }
+            }
+        )
+
+        val ready = DeltaBundleBuilder().buildBundle(
+            deviceId = "dev-phone",
+            outputDir = stagingDir,
+            currentWatermarks = SyncWatermarks(),
+            audioItems = listOf(payload),
+            nowEpochMs = 1_766_951_200_000L
+        ) as DeltaBundleResult.Ready
+
+        assertEquals(1, ready.manifest.counts.audio)
+
+        val reader = DeltaBundleReader()
+        val inspection = reader.inspectZipFile(ready.zipFile)
+        assertEquals("Bookmark photos must not inflate audio count", 1, inspection.audioEntryCount)
+
+        val allAudioPaths = reader.listAudioAndSidecarPaths(ready.zipFile)
+        assertEquals(4, allAudioPaths.size)
+        assertTrue("audio/TalkerACR/All/.props/media/${stem}_4200.jpg" in allAudioPaths)
+        assertTrue("audio/TalkerACR/All/.props/media/${stem}_18500.jpg" in allAudioPaths)
+
+        ZipFile(ready.zipFile).use { zf ->
+            for (path in allAudioPaths) {
+                val res = DeltaBundleReader.extractNonDestructiveToDirectory(
+                    relativeZipPath = path,
+                    openStream = { zf.getEntry(path)?.let { zf.getInputStream(it) } },
+                    targetRootDir = restoreOut
+                )
+                assertTrue("Expected $path to extract", res.extracted)
+            }
+        }
+
+        assertArrayEquals(flacBytes, File(restoreOut, "audio/TalkerACR/All/$stem.flac").readBytes())
+        assertArrayEquals(photo1Bytes, File(restoreOut, "audio/TalkerACR/All/.props/media/${stem}_4200.jpg").readBytes())
+        assertArrayEquals(photo2Bytes, File(restoreOut, "audio/TalkerACR/All/.props/media/${stem}_18500.jpg").readBytes())
+        assertEquals(sidecarJson, File(restoreOut, "audio/TalkerACR/All/.props/$stem.json").readText())
     }
 }
