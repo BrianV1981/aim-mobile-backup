@@ -53,6 +53,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Explicit handshake receiver for sibling A.I.M. Recorder (com.aim.recorder) -->
+        <receiver
+            android:name=".worker.AimRecorderBroadcastReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.aim.recorder.ACTION_RECORDING_FINALIZED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Minimal no-op ROLE_SMS eligibility stubs for optional Manual Restricted RCS Sync -->
         <activity
             android:name=".rcs.RcsRoleComposeActivity"

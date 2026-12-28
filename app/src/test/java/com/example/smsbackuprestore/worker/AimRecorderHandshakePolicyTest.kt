@@ -1,0 +1,72 @@
+package com.example.smsbackuprestore.worker
+
+import com.example.smsbackuprestore.data.model.DeltaSyncConfig
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AimRecorderHandshakePolicyTest {
+
+    private fun validConfig(includeAudio: Boolean = true): DeltaSyncConfig = DeltaSyncConfig(
+        serverUrl = "http://192.168.4.20:8765",
+        authToken = "secret-token-12345",
+        deviceId = "dev-phone",
+        includeTalkerAudio = includeAudio
+    )
+
+    @Test
+    fun isHandshakeAction_matchesCanonicalAimRecorderActionOnly() {
+        assertTrue(AimRecorderHandshakePolicy.isHandshakeAction("com.aim.recorder.ACTION_RECORDING_FINALIZED"))
+        assertFalse(AimRecorderHandshakePolicy.isHandshakeAction(null))
+        assertFalse(AimRecorderHandshakePolicy.isHandshakeAction(""))
+        assertFalse(AimRecorderHandshakePolicy.isHandshakeAction("com.aim.recorder.OTHER"))
+    }
+
+    @Test
+    fun shouldEnqueueSync_requiresReadyConfigAndEnabledAudioStream() {
+        assertTrue(AimRecorderHandshakePolicy.shouldEnqueueSync(validConfig(includeAudio = true)))
+        assertFalse(AimRecorderHandshakePolicy.shouldEnqueueSync(validConfig(includeAudio = false)))
+        assertFalse(
+            AimRecorderHandshakePolicy.shouldEnqueueSync(
+                validConfig(includeAudio = true).copy(deviceId = "")
+            )
+        )
+        assertFalse(
+            AimRecorderHandshakePolicy.shouldEnqueueSync(
+                validConfig(includeAudio = true).copy(serverUrl = "")
+            )
+        )
+    }
+
+    @Test
+    fun formatDiagnosticSummary_handlesFullAndMissingExtrasCleanly() {
+        val full = AimRecorderHandshakePolicy.formatDiagnosticSummary(
+            RecordingFinalizedEvent(
+                audioPath = "/storage/emulated/0/Documents/AIMRecorder/All/phone_20261228-140000_17275550199.m4a",
+                sidecarPath = "/storage/emulated/0/Documents/AIMRecorder/All/.props/phone_20261228-140000_17275550199.json",
+                sha256 = "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
+                sourceType = "cellular",
+                durationMs = 42_500L
+            )
+        )
+        assertTrue(full.contains("file=phone_20261228-140000_17275550199.m4a"))
+        assertTrue(full.contains("source=cellular"))
+        assertTrue(full.contains("durationMs=42500"))
+        assertTrue(full.contains("sidecar=true"))
+        assertTrue(full.contains("sha256=abcdef123456"))
+
+        val minimal = AimRecorderHandshakePolicy.formatDiagnosticSummary(
+            RecordingFinalizedEvent(
+                audioPath = null,
+                sidecarPath = null,
+                sha256 = null,
+                sourceType = null,
+                durationMs = 0L
+            )
+        )
+        assertTrue(minimal.contains("file=unknown"))
+        assertTrue(minimal.contains("source=unknown"))
+        assertTrue(minimal.contains("sidecar=false"))
+        assertTrue(minimal.contains("sha256=none"))
+    }
+}

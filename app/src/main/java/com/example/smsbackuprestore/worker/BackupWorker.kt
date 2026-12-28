@@ -41,6 +41,10 @@ class BackupWorker(
         } else {
             SyncTrigger.SCHEDULED
         }
+        val isContentUriWatcher = inputData.getBoolean(
+            WorkManagerHelper.KEY_IS_CONTENT_URI_WATCHER,
+            trigger == SyncTrigger.INSTANT
+        )
 
         val hasSmsPerm = ContextCompat.checkSelfPermission(
             appContext, Manifest.permission.READ_SMS
@@ -85,7 +89,7 @@ class BackupWorker(
         )
 
         fun rearmInstantWatcherIfEnabled() {
-            if (trigger == SyncTrigger.INSTANT) {
+            if (isContentUriWatcher) {
                 val latestConfig = configStore.loadConfig()
                 if (latestConfig.instantSyncEnabled && latestConfig.isReadyForSync) {
                     WorkManagerHelper.scheduleInstantSyncWatcher(

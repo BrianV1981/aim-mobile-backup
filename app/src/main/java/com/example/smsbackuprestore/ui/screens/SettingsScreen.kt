@@ -1177,12 +1177,12 @@ fun SettingsScreen(
                                 }
                             }
 
-                            // 3. Stream 4: TalkerACR Audio
-                            AimSectionLabel("Stream 4 · TalkerACR Call Recordings")
+                            // 3. Stream 4: A.I.M. Recorder & TalkerACR Audio
+                            AimSectionLabel("Stream 4 · A.I.M. Recorder & TalkerACR")
                             AimGlassCard {
                                 SettingsToggleRow(
-                                    title = "Include TalkerACR Audio (.amr + .props)",
-                                    subtitle = "Strictly read-only auto-scan of Documents/TalkerACR/All and TalkerACR/All (or custom SAF folder).",
+                                    title = "Include Audio (.m4a/.amr + .props)",
+                                    subtitle = "Strictly read-only auto-scan of Documents/AIMRecorder/All, Documents/TalkerACR/All, and TalkerACR/All (or custom SAF folder). Supports instant A.I.M. Recorder handshake.",
                                     checked = config.includeTalkerAudio,
                                     switchColors = switchColors,
                                     onCheckedChange = { persistConfig(config.copy(includeTalkerAudio = it)) }
@@ -1282,8 +1282,8 @@ fun SettingsScreen(
                                             modifier = Modifier.weight(1f)
                                         )
                                         AimInfoBubble(
-                                            title = "TalkerACR Audio Cutoff",
-                                            body = "Prevents flooding the receiver with 15,000+ historical .amr recordings already diarized on aim-calendar. Files are never deleted from your phone."
+                                            title = "Audio Baseline Cutoff",
+                                            body = "Prevents flooding the receiver with 15,000+ historical .amr/.m4a recordings already diarized on aim-calendar. Files are never deleted from your phone."
                                         )
                                     }
                                     OutlinedTextField(
@@ -1321,7 +1321,7 @@ fun SettingsScreen(
                                         )
                                         AimInfoBubble(
                                             title = "Audio Batch Cap",
-                                            body = "Bounds each delta ZIP's TalkerACR payload. Choose 25 MB or 50 MB when uploading through Cloudflare Tunnel's 100 MB body limit; 100 MB is safe on direct Home LAN or Tailscale."
+                                            body = "Bounds each delta ZIP's call audio payload. Choose 25 MB or 50 MB when uploading through Cloudflare Tunnel's 100 MB body limit; 100 MB is safe on direct Home LAN or Tailscale."
                                         )
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1371,7 +1371,7 @@ fun SettingsScreen(
                                     }
                                     AimInfoBubble(
                                         title = "Instant Event-Driven Sync",
-                                        body = "Uses Android's native WorkManager ContentUriTrigger to watch SMS, MMS/RCS, and Call Logs with zero background polling drain. Survives reboots and automatically re-arms after every upload."
+                                        body = "Uses Android's native WorkManager ContentUriTrigger to watch SMS, MMS/RCS, and Call Logs with zero background polling drain. Survives reboots and auto-re-arms after every upload. Sibling A.I.M. Recorder also triggers instant sync automatically when a recording finalizes."
                                     )
                                     AimMonospacePill(
                                         text = if (config.instantSyncEnabled && config.isReadyForSync) "ARMED" else "OFF",

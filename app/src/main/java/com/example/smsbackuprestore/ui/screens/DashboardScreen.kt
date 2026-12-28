@@ -186,7 +186,7 @@ fun DashboardScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "4-STREAM DELTA SHIPPER · v0.5.3",
+                                text = "4-STREAM DELTA SHIPPER · v0.5.4",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
                                 letterSpacing = 0.7.sp,
@@ -551,7 +551,7 @@ fun DashboardScreen(
                     }
                     StreamMetricCard(
                         icon = Icons.Default.GraphicEq,
-                        title = "TALKER ACR",
+                        title = "CALL AUDIO",
                         horizon = "${uiState.syncedAudioCount} synced · ${uiState.pendingAudioCount} q",
                         badge = talkerBadge,
                         badgeColor = talkerBadgeColor,

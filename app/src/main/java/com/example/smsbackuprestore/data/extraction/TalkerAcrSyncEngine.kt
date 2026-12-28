@@ -26,11 +26,16 @@ data class TalkerStorageStatus(
 )
 
 /**
- * Dual-mode, strictly read-only Stream 4 TalkerACR audio scanner:
- * 1. Primary Fast Path: MANAGE_EXTERNAL_STORAGE scanning /storage/emulated/0/TalkerACR/All
- *    via native java.io.File (< 50 ms across 15,000+ .amr and .props JSON files).
+ * Dual-mode, strictly read-only Stream 4 audio scanner (A.I.M. Recorder + TalkerACR):
+ * 1. Primary Fast Path: MANAGE_EXTERNAL_STORAGE scanning Documents/AIMRecorder/All,
+ *    Documents/TalkerACR/All, and legacy TalkerACR/All via native java.io.File
+ *    (< 50 ms across 15,000+ audio files and .props JSON sidecars).
  * 2. Optional Custom Override: SAF DocumentsContract cursor query (never DocumentFile.listFiles())
  *    for microSD or custom recorder directories.
+ *
+ * Delta ZIP v1 compatibility: ships discovered audio and .props JSON sidecars intact under
+ * audio/TalkerACR/All so aim-calendar's ingest_receiver unpacks both A.I.M. Recorder v2 sidecars
+ * and TalkerACR recordings seamlessly with zero wire-contract breakage.
  */
 class TalkerAcrSyncEngine(private val context: Context) {
 
@@ -60,14 +65,11 @@ class TalkerAcrSyncEngine(private val context: Context) {
         }
 
         if (hasAllFilesAccess()) {
-            val existingDirs = getDefaultTalkerDirs()
+            val storageRoot = Environment.getExternalStorageDirectory()
+            val existingDirs = resolveDefaultTalkerDirs(storageRoot)
             return TalkerStorageStatus(
                 mode = TalkerStorageMode.ALL_FILES_FAST_PATH,
-                resolvedPathLabel = if (existingDirs.isNotEmpty()) {
-                    existingDirs.joinToString(" + ") { it.absolutePath }
-                } else {
-                    "Documents/TalkerACR/All or TalkerACR/All (not found yet)"
-                },
+                resolvedPathLabel = formatResolvedPathLabel(storageRoot, existingDirs),
                 isAccessible = existingDirs.isNotEmpty()
             )
         }
@@ -134,7 +136,8 @@ class TalkerAcrSyncEngine(private val context: Context) {
     }
 
     /**
-     * Primary Fast Path: scans Documents/TalkerACR/All and TalkerACR/All (plus .props) via native java.io.File.
+     * Primary Fast Path: scans Documents/AIMRecorder/All, Documents/TalkerACR/All,
+     * and TalkerACR/All (plus .props) via native java.io.File.
      */
     internal fun discoverViaNativeFileApi(talkerDir: File): List<DiscoveredAudioFile> =
         discoverNativeDirStatic(talkerDir)
@@ -249,15 +252,36 @@ class TalkerAcrSyncEngine(private val context: Context) {
     )
 
     companion object {
-        const val DEFAULT_TALKER_SUBPATH = "TalkerACR/All"
+        const val AIM_RECORDER_SUBPATH = "Documents/AIMRecorder/All"
         const val DOCUMENTS_TALKER_SUBPATH = "Documents/TalkerACR/All"
-        val DEFAULT_TALKER_SUBPATHS = listOf(DOCUMENTS_TALKER_SUBPATH, DEFAULT_TALKER_SUBPATH)
+        const val DEFAULT_TALKER_SUBPATH = "TalkerACR/All"
+        val DEFAULT_AUDIO_SUBPATHS = listOf(
+            AIM_RECORDER_SUBPATH,
+            DOCUMENTS_TALKER_SUBPATH,
+            DEFAULT_TALKER_SUBPATH
+        )
+        val DEFAULT_TALKER_SUBPATHS = DEFAULT_AUDIO_SUBPATHS
         const val ZIP_AUDIO_PREFIX = "audio/TalkerACR/All"
 
         fun resolveDefaultTalkerDirs(externalStorageRoot: File): List<File> {
-            return DEFAULT_TALKER_SUBPATHS
+            return DEFAULT_AUDIO_SUBPATHS
                 .map { File(externalStorageRoot, it) }
                 .filter { it.exists() && it.isDirectory }
+        }
+
+        fun formatResolvedPathLabel(externalStorageRoot: File, existingDirs: List<File>): String {
+            if (existingDirs.isEmpty()) {
+                return "Documents/AIMRecorder/All or TalkerACR/All (not found yet)"
+            }
+            val rootPrefix = externalStorageRoot.absolutePath.trimEnd('/', '\\')
+            return existingDirs.joinToString(" + ") { dir ->
+                val abs = dir.absolutePath
+                if (abs.startsWith(rootPrefix) && abs.length > rootPrefix.length + 1) {
+                    abs.substring(rootPrefix.length + 1).replace('\\', '/')
+                } else {
+                    abs
+                }
+            }
         }
 
         fun discoverAcrossNativeDirs(dirs: List<File>): List<DiscoveredAudioFile> {
