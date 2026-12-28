@@ -1,4 +1,4 @@
-# A.I.M. Mobile Backup — Sovereign User Guide (`v0.5.0`)
+# A.I.M. Mobile Backup — Sovereign User Guide (`v0.6.0`)
 
 **A.I.M. Mobile Backup** (`com.aim.mobilebackup`) is a 100% read-only, sideloaded Android 14/15 incremental delta shipper for [`aim-calendar`](https://github.com/BrianV1981/aim-calendar). It streams **SMS**, **raw binary MMS media**, **Call Logs**, and **TalkerACR call recordings** (`*.amr` + `.props/*.json`) in small verified ZIP bundles without Google Play Services, cloud OAuth bloat, or ever modifying or deleting handset data.
 
@@ -96,3 +96,14 @@ adb shell appops set com.aim.mobilebackup READ_RESTRICTED_MESSAGES allow
 - **Zero-Deletion Handset Policy:** Handset SMS, MMS, Call Logs, and TalkerACR files are never edited or deleted. Temporary staging ZIPs inside `cacheDir/aim_delta_staging/` are deleted immediately after every upload attempt.
 - **Zero-Byte Idle Steady-State:** When no items are newer than committed watermarks, `0` bytes are transmitted and `0` files are created on the receiver.
 - **Audit Trail:** Open **Sync History** (clock icon in the Dashboard top bar or **Settings → System**) to inspect the last 200 manual and scheduled runs, including exact byte counts, duration, 4-stream deltas, verified `SHA-256` prefixes, and full error diagnostics.
+
+---
+
+## 7. Sovereign Restore Engine (`v0.6.0`)
+
+A.I.M. Mobile Backup includes a built-in, zero-deletion **Sovereign Restore Engine** (accessible from the Dashboard **Restore** button or **Settings → System → Sovereign Restore Engine**):
+
+- **Supported Bundles:** Select any A.I.M. delta ZIP (`.zip`) or AES-256-GCM encrypted envelope (`.zip.aimenc`). Encrypted bundles are unlocked 100% on-device using your passphrase (or your saved key in one tap), and temporary decrypted ZIPs are wiped immediately after inspection or restore.
+- **Strictly Additive & Duplicate-Safe:** Existing SMS, MMS, Call Logs, and audio files on the handset are **never** deleted or overwritten. Re-running restore on the same or overlapping delta bundles skips duplicates automatically.
+- **Temporary `ROLE_SMS` & `WRITE_CALL_LOG` Guards:** Android requires the active Default SMS app to insert restored SMS and MMS (including raw binary media parts). Grant the temporary SMS role in 1 tap before restoring messages, then tap the amber **Switch Back to Default Messenger** banner immediately afterward to return to Google/Samsung Messages.
+- **Non-Destructive Audio Extraction:** Call recordings and `.props/*.json` sidecars extract into `Documents/AIMRestoredAudio/<bundle_id>/` without overwriting existing files.

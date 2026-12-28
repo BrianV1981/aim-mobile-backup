@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Sms
@@ -100,6 +101,7 @@ import java.util.Locale
 fun DashboardScreen(
     onNavigateToSettings: () -> Unit,
     onNavigateToHistory: () -> Unit,
+    onNavigateToRestore: () -> Unit,
     viewModel: BackupViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -195,7 +197,7 @@ fun DashboardScreen(
                                 stepIncrement = AimMatrixScramble.BUTTON_STEP
                             )
                             Text(
-                                text = "4-STREAM DELTA SHIPPER · v0.5.8",
+                                text = "4-STREAM DELTA SHIPPER · v0.6.0",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
                                 letterSpacing = 0.7.sp,
@@ -725,18 +727,28 @@ fun DashboardScreen(
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
-                    AimMatrixOutlinedButton(
-                        text = if (uiState.historyCount > 0) {
-                            "Sync History Ledger (${uiState.historyCount})"
-                        } else {
-                            "Sync History Ledger"
-                        },
-                        onClick = onNavigateToHistory,
-                        icon = Icons.Default.History,
-                        iconTint = tokens.accentSecondary,
-                        fontSize = 13.sp,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AimMatrixOutlinedButton(
+                            text = if (uiState.historyCount > 0) "History (${uiState.historyCount})" else "Sync History",
+                            onClick = onNavigateToHistory,
+                            icon = Icons.Default.History,
+                            iconTint = tokens.accentSecondary,
+                            fontSize = 12.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        AimMatrixOutlinedButton(
+                            text = "Restore",
+                            onClick = onNavigateToRestore,
+                            icon = Icons.Default.Restore,
+                            iconTint = tokens.accent,
+                            border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.55f)),
+                            fontSize = 12.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))

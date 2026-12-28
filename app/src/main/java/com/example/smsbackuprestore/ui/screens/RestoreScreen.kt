@@ -1,0 +1,852 @@
+package com.example.smsbackuprestore.ui.screens
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.smsbackuprestore.rcs.RcsRoleHelper
+import com.example.smsbackuprestore.ui.components.AimGlassCard
+import com.example.smsbackuprestore.ui.components.AimInfoBubble
+import com.example.smsbackuprestore.ui.components.AimMatrixButton
+import com.example.smsbackuprestore.ui.components.AimMatrixOutlinedButton
+import com.example.smsbackuprestore.ui.components.AimMonospacePill
+import com.example.smsbackuprestore.ui.components.AimSectionLabel
+import com.example.smsbackuprestore.ui.theme.AimMatrixBackground
+import com.example.smsbackuprestore.ui.theme.AimMatrixScramble
+import com.example.smsbackuprestore.ui.theme.AimScrambleText
+import com.example.smsbackuprestore.ui.theme.InterFontFamily
+import com.example.smsbackuprestore.ui.theme.JetBrainsMonoFamily
+import com.example.smsbackuprestore.ui.theme.LocalAimTokens
+import com.example.smsbackuprestore.ui.theme.LocalMatrixScramblePulse
+import com.example.smsbackuprestore.ui.theme.LocalMatrixScrambleTick
+import com.example.smsbackuprestore.ui.viewmodel.RestoreRunState
+import com.example.smsbackuprestore.ui.viewmodel.RestoreViewModel
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RestoreScreen(
+    onNavigateBack: () -> Unit,
+    viewModel: RestoreViewModel = viewModel()
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+    val tokens = LocalAimTokens.current
+    val pulseGlobal = LocalMatrixScramblePulse.current
+    val globalScrambleTick = LocalMatrixScrambleTick.current
+
+    var isHoldingDefaultSms by remember { mutableStateOf(RcsRoleHelper.isHoldingDefaultSmsRole(context)) }
+    var hasCallWritePerm by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALL_LOG) ==
+                PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var showPassphrase by remember { mutableStateOf(false) }
+    var showRoleDialog by remember { mutableStateOf(false) }
+
+    fun refreshGuards() {
+        isHoldingDefaultSms = RcsRoleHelper.isHoldingDefaultSmsRole(context)
+        hasCallWritePerm =
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALL_LOG) ==
+            PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshGuards()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val documentPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.selectBundleUri(uri)
+        }
+    }
+
+    val roleSmsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        refreshGuards()
+    }
+
+    val callPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        refreshGuards()
+    }
+
+    val switchColors = SwitchDefaults.colors(
+        checkedThumbColor = tokens.accentFg,
+        checkedTrackColor = tokens.accent,
+        uncheckedThumbColor = tokens.textSecondary,
+        uncheckedTrackColor = tokens.input,
+        uncheckedBorderColor = tokens.borderStrong
+    )
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = tokens.accent,
+        unfocusedBorderColor = tokens.borderStrong,
+        focusedLabelColor = tokens.accent,
+        unfocusedLabelColor = tokens.textSecondary,
+        focusedTextColor = tokens.textPrimary,
+        unfocusedTextColor = tokens.textPrimary,
+        cursorColor = tokens.accent,
+        focusedContainerColor = tokens.input,
+        unfocusedContainerColor = tokens.input
+    )
+
+    val inspection = uiState.inspection
+    val isBusy = uiState.runState is RestoreRunState.Restoring || uiState.runState is RestoreRunState.LoadingBundle
+    val needsSmsRole = (uiState.options.restoreSms && (inspection?.smsCount ?: 0) > 0) ||
+        (uiState.options.restoreMms && (inspection?.mmsCount ?: 0) > 0)
+    val needsCallPerm = uiState.options.restoreCalls && (inspection?.callCount ?: 0) > 0
+
+    val canStartRestore = !isBusy &&
+        inspection != null &&
+        !inspection.requiresPassphrase &&
+        uiState.options.anySelected &&
+        (!needsSmsRole || isHoldingDefaultSms) &&
+        (!needsCallPerm || hasCallWritePerm)
+
+    AimMatrixBackground {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        titleContentColor = tokens.textPrimary,
+                        navigationIconContentColor = tokens.textPrimary
+                    ),
+                    title = {
+                        Column {
+                            AimScrambleText(
+                                text = "SOVEREIGN RESTORE ENGINE",
+                                triggerKey = globalScrambleTick,
+                                color = tokens.textPrimary,
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                letterSpacing = 0.8.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                stepIncrement = AimMatrixScramble.BUTTON_STEP
+                            )
+                            Text(
+                                text = "ZERO-DELETION · DUPLICATE-SAFE · v0.6.0",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 10.sp,
+                                color = tokens.accent,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = {
+                            pulseGlobal()
+                            onNavigateBack()
+                        }) {
+                            Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    }
+                )
+            },
+            bottomBar = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(tokens.panel.copy(alpha = 0.96f))
+                        .border(BorderStroke(1.dp, tokens.borderHairline))
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val primaryButtonText = when {
+                        uiState.runState is RestoreRunState.Restoring -> "Restoring Streams..."
+                        uiState.runState is RestoreRunState.LoadingBundle -> "Inspecting Bundle..."
+                        inspection == null -> "Select Backup Bundle First"
+                        inspection.requiresPassphrase -> "Unlock Bundle Above First"
+                        needsSmsRole && !isHoldingDefaultSms -> "Grant Temp SMS Role to Restore"
+                        needsCallPerm && !hasCallWritePerm -> "Grant Call Log Permission"
+                        else -> "Restore Selected Streams"
+                    }
+
+                    AimMatrixButton(
+                        text = primaryButtonText,
+                        onClick = {
+                            when {
+                                inspection == null -> documentPicker.launch(arrayOf("*/*"))
+                                needsSmsRole && !isHoldingDefaultSms -> showRoleDialog = true
+                                needsCallPerm && !hasCallWritePerm -> callPermLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.READ_CALL_LOG,
+                                        Manifest.permission.WRITE_CALL_LOG
+                                    )
+                                )
+                                else -> viewModel.startRestore()
+                            }
+                        },
+                        enabled = !isBusy && (inspection == null || (!inspection.requiresPassphrase && uiState.options.anySelected)),
+                        icon = Icons.Default.Restore,
+                        iconSize = 20.dp,
+                        shape = RoundedCornerShape(14.dp),
+                        fontSize = 15.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                    )
+
+                    Text(
+                        text = "STRICTLY ADDITIVE · EXISTING MESSAGES & CALLS ARE NEVER DELETED",
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 10.sp,
+                        color = tokens.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // 0. Post-restore / active temporary ROLE_SMS reminder
+                if (isHoldingDefaultSms) {
+                    AimGlassCard(
+                        highlighted = true,
+                        accentBorder = tokens.statusWarning
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = tokens.statusWarning,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Temporary Default SMS Role Active",
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                color = tokens.statusWarning
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Ready to write SMS & MMS records. As soon as your restore finishes, switch Default SMS back to Google/Samsung Messages.",
+                            fontFamily = InterFontFamily,
+                            fontSize = 12.sp,
+                            color = tokens.textSecondary
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        AimMatrixOutlinedButton(
+                            text = "Switch Back to Default Messenger",
+                            onClick = { RcsRoleHelper.openDefaultAppsSettings(context) },
+                            textColor = tokens.statusWarning,
+                            border = BorderStroke(1.dp, tokens.statusWarning.copy(alpha = 0.6f)),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                // 1. Source Bundle Picker
+                AimSectionLabel("1 · Source Delta Bundle (.zip / .aimenc)")
+                AimGlassCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = uiState.stagedFileName ?: "No bundle selected",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                color = if (uiState.stagedFileName != null) tokens.textPrimary else tokens.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            AimInfoBubble(
+                                title = "Supported Backup Bundles",
+                                body = "Select any A.I.M. Mobile Backup delta ZIP (.zip) or AES-256-GCM encrypted envelope (.zip.aimenc) from Downloads, USB, or cloud storage. Decryption happens 100% on-device in private cache and temp files are wiped immediately."
+                            )
+                        }
+                        if (inspection != null) {
+                            AimMonospacePill(
+                                text = if (inspection.isEncrypted) "AIMENC1" else "ZIP v1",
+                                accentColor = if (inspection.isEncrypted) tokens.accentSecondary else tokens.accent
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    AimMatrixOutlinedButton(
+                        text = if (uiState.stagedFileName == null) "Select .zip / .aimenc Bundle" else "Choose Different Bundle",
+                        onClick = { documentPicker.launch(arrayOf("*/*")) },
+                        enabled = !isBusy,
+                        icon = Icons.Default.FolderOpen,
+                        iconTint = tokens.accent,
+                        border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.55f)),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                // 2. Conditional AIMENC1 Decryption Card
+                if (inspection != null && inspection.requiresPassphrase) {
+                    AimSectionLabel("2 · Unlock AES-256-GCM Envelope")
+                    AimGlassCard(
+                        highlighted = true,
+                        accentBorder = tokens.accentSecondary.copy(alpha = 0.6f)
+                    ) {
+                        Text(
+                            text = "This bundle is encrypted with AIMENC1 AES-256-GCM. Enter your passphrase to verify its manifest and inspect restorable streams.",
+                            fontFamily = InterFontFamily,
+                            fontSize = 12.sp,
+                            color = tokens.textSecondary
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = uiState.passphrase,
+                            onValueChange = { viewModel.updatePassphrase(it) },
+                            label = { Text("AIMENC1 Passphrase", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            singleLine = true,
+                            visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { showPassphrase = !showPassphrase }) {
+                                    Icon(
+                                        imageVector = if (showPassphrase) Icons.Default.LockOpen else Icons.Default.Lock,
+                                        contentDescription = "Toggle passphrase",
+                                        tint = tokens.textSecondary
+                                    )
+                                }
+                            },
+                            colors = fieldColors,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (uiState.hasSavedPassphrase) {
+                                AimMatrixOutlinedButton(
+                                    text = "Use Saved Key",
+                                    onClick = { viewModel.applySavedPassphraseAndInspect() },
+                                    enabled = !isBusy,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            AimMatrixButton(
+                                text = "Decrypt & Inspect",
+                                onClick = { viewModel.inspectStagedBundle() },
+                                enabled = !isBusy && uiState.passphrase.isNotBlank(),
+                                fontSize = 12.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                // 3. Verified Bundle Manifest & 4-Stream Toggles
+                if (inspection != null && !inspection.requiresPassphrase) {
+                    AimSectionLabel("2 · Verified Manifest & Stream Selection")
+                    AimGlassCard {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(tokens.consoleBg)
+                                .border(1.dp, tokens.borderHairline, RoundedCornerShape(10.dp))
+                                .padding(10.dp)
+                        ) {
+                            Text(
+                                text = "bundle=${inspection.bundleId}\n" +
+                                    "device=${inspection.deviceId.ifBlank { "unknown" }}  size=${formatRestoreBytes(inspection.sizeBytes)}\n" +
+                                    "sha256=${inspection.sha256Hex.take(16)}...",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp,
+                                color = tokens.textPrimary
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        RestoreStreamToggle(
+                            title = "SMS Messages",
+                            detail = "${inspection.smsCount} messages · duplicate-safe",
+                            checked = uiState.options.restoreSms && inspection.smsCount > 0,
+                            enabled = !isBusy && inspection.smsCount > 0,
+                            switchColors = switchColors,
+                            onCheckedChange = { checked ->
+                                viewModel.updateOptions { it.copy(restoreSms = checked) }
+                            }
+                        )
+                        HorizontalDivider(color = tokens.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
+                        RestoreStreamToggle(
+                            title = "MMS & Binary Media",
+                            detail = "${inspection.mmsCount} MMS · ${inspection.mediaEntryCount} media parts",
+                            checked = uiState.options.restoreMms && inspection.mmsCount > 0,
+                            enabled = !isBusy && inspection.mmsCount > 0,
+                            switchColors = switchColors,
+                            onCheckedChange = { checked ->
+                                viewModel.updateOptions { it.copy(restoreMms = checked) }
+                            }
+                        )
+                        HorizontalDivider(color = tokens.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
+                        RestoreStreamToggle(
+                            title = "Call History",
+                            detail = "${inspection.callCount} call records · duplicate-safe",
+                            checked = uiState.options.restoreCalls && inspection.callCount > 0,
+                            enabled = !isBusy && inspection.callCount > 0,
+                            switchColors = switchColors,
+                            onCheckedChange = { checked ->
+                                viewModel.updateOptions { it.copy(restoreCalls = checked) }
+                            }
+                        )
+                        HorizontalDivider(color = tokens.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
+                        RestoreStreamToggle(
+                            title = "Call Recordings & Metadata",
+                            detail = "${inspection.audioEntryCount} recordings · non-destructive extract",
+                            checked = uiState.options.restoreAudio && inspection.audioEntryCount > 0,
+                            enabled = !isBusy && inspection.audioEntryCount > 0,
+                            switchColors = switchColors,
+                            onCheckedChange = { checked ->
+                                viewModel.updateOptions { it.copy(restoreAudio = checked) }
+                            }
+                        )
+                    }
+
+                    // 4. Permissions & Role Readiness
+                    AimSectionLabel("3 · Handset Write Guards")
+                    AimGlassCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Shield,
+                                    contentDescription = null,
+                                    tint = if (canStartRestore) tokens.statusOnline else tokens.accent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Android Restore Permissions",
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    color = tokens.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            AimMonospacePill(
+                                text = if (canStartRestore) "READY" else "ACTION",
+                                accentColor = if (canStartRestore) tokens.statusOnline else tokens.statusWarning
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            AimMonospacePill(
+                                text = if (isHoldingDefaultSms) "ROLE_SMS: ACTIVE" else "ROLE_SMS: NEEDED",
+                                accentColor = if (isHoldingDefaultSms || !needsSmsRole) tokens.statusOnline else tokens.statusWarning
+                            )
+                            AimMonospacePill(
+                                text = if (hasCallWritePerm) "CALL LOG: READY" else "CALL LOG: NEEDED",
+                                accentColor = if (hasCallWritePerm || !needsCallPerm) tokens.statusOnline else tokens.statusWarning
+                            )
+                        }
+
+                        if ((needsSmsRole && !isHoldingDefaultSms) || (needsCallPerm && !hasCallWritePerm)) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (needsSmsRole && !isHoldingDefaultSms) {
+                                    AimMatrixOutlinedButton(
+                                        text = "Grant SMS Role",
+                                        onClick = { showRoleDialog = true },
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (needsCallPerm && !hasCallWritePerm) {
+                                    AimMatrixOutlinedButton(
+                                        text = "Grant Call Perm",
+                                        onClick = {
+                                            callPermLauncher.launch(
+                                                arrayOf(
+                                                    Manifest.permission.READ_CALL_LOG,
+                                                    Manifest.permission.WRITE_CALL_LOG
+                                                )
+                                            )
+                                        },
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 5. Execution Telemetry / Receipt Console
+                when (val run = uiState.runState) {
+                    is RestoreRunState.LoadingBundle -> {
+                        AimGlassCard {
+                            Text(
+                                text = "Reading and verifying bundle manifest...",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 12.sp,
+                                color = tokens.accent
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = tokens.accent,
+                                trackColor = tokens.borderStrong
+                            )
+                        }
+                    }
+
+                    is RestoreRunState.Restoring -> {
+                        AimGlassCard(highlighted = true) {
+                            Text(
+                                text = run.progress.stage.uppercase(),
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                color = tokens.accent
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = run.progress.detail,
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 11.sp,
+                                color = tokens.textPrimary
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            if (run.progress.total > 0) {
+                                val fraction = (run.progress.processed.toFloat() / run.progress.total.toFloat()).coerceIn(0f, 1f)
+                                LinearProgressIndicator(
+                                    progress = { fraction },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = tokens.accent,
+                                    trackColor = tokens.borderStrong
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = tokens.accent,
+                                    trackColor = tokens.borderStrong
+                                )
+                            }
+                        }
+                    }
+
+                    is RestoreRunState.Completed -> {
+                        val s = run.summary
+                        AimGlassCard(
+                            highlighted = true,
+                            accentBorder = if (s.errors.isEmpty()) tokens.statusOnline.copy(alpha = 0.6f) else tokens.statusWarning
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = tokens.statusOnline,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "RESTORE COMPLETE (${s.durationMs}ms)",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    color = tokens.statusOnline
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(tokens.consoleBg)
+                                    .border(1.dp, tokens.borderHairline, RoundedCornerShape(10.dp))
+                                    .padding(10.dp)
+                            ) {
+                                val lines = buildString {
+                                    append("sms:   +${s.smsInserted} inserted · ${s.smsSkippedDuplicate} skipped\n")
+                                    append("mms:   +${s.mmsInserted} inserted (${s.mmsMediaRestored} media) · ${s.mmsSkippedDuplicate} skipped\n")
+                                    append("calls: +${s.callsInserted} inserted · ${s.callsSkippedDuplicate} skipped\n")
+                                    append("audio: +${s.audioExtracted} extracted · ${s.audioSkippedExisting} existing")
+                                    if (s.audioExtracted > 0 && s.audioOutputLabel.isNotBlank()) {
+                                        append("\ndir:   ${s.audioOutputLabel}")
+                                    }
+                                    if (s.errors.isNotEmpty()) {
+                                        append("\nwarnings: ${s.errors.size} (${s.errors.first()})")
+                                    }
+                                }
+                                Text(
+                                    text = lines,
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp,
+                                    color = tokens.textPrimary
+                                )
+                            }
+                        }
+                    }
+
+                    is RestoreRunState.Error -> {
+                        AimGlassCard(accentBorder = tokens.statusError.copy(alpha = 0.6f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Error,
+                                    contentDescription = null,
+                                    tint = tokens.statusError,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "RESTORE ERROR",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    color = tokens.statusError
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = run.message,
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 11.sp,
+                                color = tokens.statusError
+                            )
+                        }
+                    }
+
+                    is RestoreRunState.Idle -> Unit
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
+
+    if (showRoleDialog) {
+        AlertDialog(
+            onDismissRequest = { showRoleDialog = false },
+            containerColor = tokens.card,
+            titleContentColor = tokens.textPrimary,
+            textContentColor = tokens.textSecondary,
+            title = {
+                Text(
+                    text = "Temporary Default SMS Role",
+                    fontFamily = InterFontFamily,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "Android only allows the active Default SMS app to insert restored SMS and MMS messages.\n\n" +
+                        "Tap Grant Role to temporarily enable SMS/MMS restore. No existing messages will be deleted, and a 1-tap banner stays visible so you can switch back to Google/Samsung Messages right after.",
+                    fontFamily = InterFontFamily,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                AimMatrixButton(
+                    text = "Grant Role",
+                    onClick = {
+                        showRoleDialog = false
+                        val intent = RcsRoleHelper.createRequestDefaultSmsIntent(context)
+                        if (intent != null) {
+                            try {
+                                roleSmsLauncher.launch(intent)
+                            } catch (_: Exception) {
+                                RcsRoleHelper.openDefaultAppsSettings(context)
+                            }
+                        } else {
+                            RcsRoleHelper.openDefaultAppsSettings(context)
+                        }
+                    },
+                    shape = RoundedCornerShape(10.dp)
+                )
+            },
+            dismissButton = {
+                AimMatrixOutlinedButton(
+                    text = "Cancel",
+                    onClick = { showRoleDialog = false }
+                )
+            }
+        )
+    }
+}
+
+@Composable
+private fun RestoreStreamToggle(
+    title: String,
+    detail: String,
+    checked: Boolean,
+    enabled: Boolean,
+    switchColors: androidx.compose.material3.SwitchColors,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val tokens = LocalAimTokens.current
+    val pulseGlobal = LocalMatrixScramblePulse.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = title,
+                fontFamily = InterFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                color = if (enabled) tokens.textPrimary else tokens.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = detail,
+                fontFamily = JetBrainsMonoFamily,
+                fontSize = 10.sp,
+                color = if (enabled && checked) tokens.accent else tokens.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Switch(
+            checked = checked,
+            enabled = enabled,
+            colors = switchColors,
+            onCheckedChange = {
+                pulseGlobal()
+                onCheckedChange(it)
+            }
+        )
+    }
+}
+
+private fun formatRestoreBytes(bytes: Long): String {
+    return when {
+        bytes >= 1024L * 1024L -> String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))
+        bytes >= 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
+        else -> "$bytes B"
+    }
+}

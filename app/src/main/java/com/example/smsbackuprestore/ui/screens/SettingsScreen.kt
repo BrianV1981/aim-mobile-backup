@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -132,7 +133,8 @@ fun SettingsScreen(
     onThemeChanged: (AimUiTheme) -> Unit,
     onNavigateBack: () -> Unit,
     onNavigateToHistory: () -> Unit,
-    onNavigateToGuide: () -> Unit
+    onNavigateToGuide: () -> Unit,
+    onNavigateToRestore: () -> Unit
 ) {
     val context = LocalContext.current
     val tokens = LocalAimTokens.current
@@ -2012,9 +2014,17 @@ fun SettingsScreen(
                                 )
                             }
 
-                            // 2. Sovereign User Guide & Audit Ledger
-                            AimSectionLabel("Handbook & Audit Ledger")
+                            // 2. Sovereign Restore, User Guide & Audit Ledger
+                            AimSectionLabel("Restore · Handbook · Ledger")
                             AimGlassCard {
+                                AimMatrixButton(
+                                    text = "Sovereign Restore Engine",
+                                    onClick = onNavigateToRestore,
+                                    icon = Icons.Default.Restore,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
                                 AimMatrixOutlinedButton(
                                     text = "Sovereign User Guide",
                                     onClick = onNavigateToGuide,
@@ -2081,7 +2091,7 @@ fun SettingsScreen(
                             // 4. Sovereign Open-Source & Buy Me a Coffee Support Card
                             AimSectionLabel("Support Open Source")
                             AimCoffeeSupportCard(
-                                appTitleAndVersion = "A.I.M. MOBILE BACKUP v0.5.8 · MIT LICENSE",
+                                appTitleAndVersion = "A.I.M. MOBILE BACKUP v0.6.0 · MIT LICENSE",
                                 description = "Proudly 100% ad-free and open-source. If this tool helps you own your mobile data, consider buying me a coffee to keep the A.I.M. stack humming.",
                                 onOpenCoffee = { openExternalUrl("https://buymeacoffee.com/brianv1981") },
                                 onOpenGithub = { openExternalUrl("https://github.com/BrianV1981/aim-mobile-backup") },

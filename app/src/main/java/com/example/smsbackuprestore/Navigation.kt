@@ -5,6 +5,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.smsbackuprestore.ui.screens.DashboardScreen
+import com.example.smsbackuprestore.ui.screens.RestoreScreen
 import com.example.smsbackuprestore.ui.screens.SettingsScreen
 import com.example.smsbackuprestore.ui.screens.SyncHistoryScreen
 import com.example.smsbackuprestore.ui.screens.UserGuideScreen
@@ -21,7 +22,8 @@ fun MainNavigation(
         composable("dashboard") {
             DashboardScreen(
                 onNavigateToSettings = { navController.navigate("settings") },
-                onNavigateToHistory = { navController.navigate("history") }
+                onNavigateToHistory = { navController.navigate("history") },
+                onNavigateToRestore = { navController.navigate("restore") }
             )
         }
         composable("settings") {
@@ -30,7 +32,13 @@ fun MainNavigation(
                 onThemeChanged = onThemeChanged,
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToHistory = { navController.navigate("history") },
-                onNavigateToGuide = { navController.navigate("guide") }
+                onNavigateToGuide = { navController.navigate("guide") },
+                onNavigateToRestore = { navController.navigate("restore") }
+            )
+        }
+        composable("restore") {
+            RestoreScreen(
+                onNavigateBack = { navController.popBackStack() }
             )
         }
         composable("history") {
