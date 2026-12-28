@@ -81,6 +81,7 @@ import com.example.smsbackuprestore.ui.components.AimMonospacePill
 import com.example.smsbackuprestore.ui.components.AimSectionLabel
 import com.example.smsbackuprestore.ui.components.AimStatusDot
 import com.example.smsbackuprestore.ui.theme.AimMatrixBackground
+import com.example.smsbackuprestore.ui.theme.AimScrambleText
 import com.example.smsbackuprestore.ui.theme.InterFontFamily
 import com.example.smsbackuprestore.ui.theme.JetBrainsMonoFamily
 import com.example.smsbackuprestore.ui.theme.LocalAimTokens
@@ -176,8 +177,9 @@ fun DashboardScreen(
                     ),
                     title = {
                         Column {
-                            Text(
+                            AimScrambleText(
                                 text = "A.I.M. MOBILE BACKUP",
+                                triggerKey = uiState.config.uiTheme,
                                 fontFamily = InterFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
@@ -187,7 +189,7 @@ fun DashboardScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "4-STREAM DELTA SHIPPER · v0.5.6",
+                                text = "4-STREAM DELTA SHIPPER · v0.5.7",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
                                 letterSpacing = 0.7.sp,

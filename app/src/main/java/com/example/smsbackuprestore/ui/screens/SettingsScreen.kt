@@ -99,10 +99,12 @@ import com.example.smsbackuprestore.data.model.SyncDestinationType
 import com.example.smsbackuprestore.data.state.DiagnosticLog
 import com.example.smsbackuprestore.data.state.SyncConfigStore
 import com.example.smsbackuprestore.rcs.RcsRoleHelper
+import com.example.smsbackuprestore.ui.components.AimCoffeeSupportCard
 import com.example.smsbackuprestore.ui.components.AimGlassCard
 import com.example.smsbackuprestore.ui.components.AimInfoBubble
 import com.example.smsbackuprestore.ui.components.AimMonospacePill
 import com.example.smsbackuprestore.ui.components.AimSectionLabel
+import com.example.smsbackuprestore.ui.components.AimSovereignHeroCard
 import com.example.smsbackuprestore.ui.components.AimThemeSwatchGrid
 import com.example.smsbackuprestore.ui.theme.AimMatrixBackground
 import com.example.smsbackuprestore.ui.theme.AimUiTheme
@@ -2037,7 +2039,34 @@ fun SettingsScreen(
                         }
 
                         SettingsTab.SYSTEM -> {
-                            // 1. Sovereign User Guide & Audit Ledger
+                            fun openExternalUrl(url: String) {
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                } catch (_: Exception) {
+                                    Toast.makeText(context, "Unable to open link", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+
+                            // 0. Signature A.I.M. Sovereign Hero Banner
+                            AimSovereignHeroCard(
+                                badgeText = "100% OPEN SOURCE · ZERO PAYWALLS",
+                                subtitle = "Sovereign 4-stream Android delta backup — zero ads, zero Play Services, zero subscriptions.",
+                                triggerKey = currentTheme.key
+                            )
+
+                            // 1. Appearance — 6 Canonical A.I.M. Color Schemes (aim-grammar / aim-connect unified)
+                            AimSectionLabel("Appearance · 6 A.I.M. Color Schemes")
+                            AimGlassCard {
+                                AimThemeSwatchGrid(
+                                    selectedTheme = currentTheme,
+                                    onSelect = { nextTheme ->
+                                        persistConfig(config.copy(uiTheme = nextTheme.key))
+                                        onThemeChanged(nextTheme)
+                                    }
+                                )
+                            }
+
+                            // 2. Sovereign User Guide & Audit Ledger
                             AimSectionLabel("Handbook & Audit Ledger")
                             AimGlassCard {
                                 OutlinedButton(
@@ -2085,19 +2114,7 @@ fun SettingsScreen(
                                 }
                             }
 
-                            // 2. Appearance — 4-Theme Swatch Grid from aim-connect V4
-                            AimSectionLabel("Appearance · aim-connect V4 Themes")
-                            AimGlassCard {
-                                AimThemeSwatchGrid(
-                                    selectedTheme = currentTheme,
-                                    onSelect = { nextTheme ->
-                                        persistConfig(config.copy(uiTheme = nextTheme.key))
-                                        onThemeChanged(nextTheme)
-                                    }
-                                )
-                            }
-
-                            // 2. Security & Diagnostics
+                            // 3. Security & Diagnostics
                             AimSectionLabel("Security & Diagnostics")
                             AimGlassCard {
                                 SettingsToggleRow(
@@ -2158,41 +2175,15 @@ fun SettingsScreen(
                                 }
                             }
 
-                            // 3. About
-                            AimSectionLabel("About")
-                            AimGlassCard {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            try {
-                                                context.startActivity(
-                                                    Intent(
-                                                        Intent.ACTION_VIEW,
-                                                        Uri.parse("https://github.com/BrianV1981/aim-mobile-backup")
-                                                    )
-                                                )
-                                            } catch (_: Exception) {
-                                                // Ignored
-                                            }
-                                        }
-                                ) {
-                                    Text(
-                                        text = "A.I.M. Mobile Backup v0.5.3 · MIT License",
-                                        fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.sp,
-                                        color = tokens.textPrimary
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "Zero ads · Zero tracking · Zero Play Services · github.com/BrianV1981/aim-mobile-backup",
-                                        fontFamily = JetBrainsMonoFamily,
-                                        fontSize = 10.sp,
-                                        color = tokens.textMuted
-                                    )
-                                }
-                            }
+                            // 4. Sovereign Open-Source & Buy Me a Coffee Support Card
+                            AimSectionLabel("Support Open Source")
+                            AimCoffeeSupportCard(
+                                appTitleAndVersion = "A.I.M. MOBILE BACKUP v0.5.7 · MIT LICENSE",
+                                description = "Proudly 100% ad-free and open-source. If this tool helps you own your mobile data, consider buying me a coffee to keep the A.I.M. stack humming.",
+                                onOpenCoffee = { openExternalUrl("https://buymeacoffee.com/brianv1981") },
+                                onOpenGithub = { openExternalUrl("https://github.com/BrianV1981/aim-mobile-backup") },
+                                onOpenEcosystem = { openExternalUrl("https://github.com/BrianV1981/aim-ecosystem") }
+                            )
                         }
                     }
 
