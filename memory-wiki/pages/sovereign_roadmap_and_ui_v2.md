@@ -1,6 +1,6 @@
-# Sovereign Roadmap, Emerald Matrix UI & Empirical Verification (`v0.1.0 → v0.5.8`)
+# Sovereign Roadmap, Emerald Matrix UI & Empirical Verification (`v0.1.0 → v0.6.0`)
 
-> **Updated:** 2026-12-28 (Session `0b42fcf7`)
+> **Updated:** 2026-12-28 (Session `088e159f`)
 
 ---
 
@@ -63,5 +63,17 @@ All completed, promoted, and live-verified on Brian's S23 (`dev-phone`) with `61
   - Primary production Galaxy S23 (`prod-primary`) cleared `36.80 GB` of legacy `com.riteshsahu.SMSBackupRestore` bloat, installed `aim-mobile-backup`, and is actively shipping isolated production deltas into `~/aim-calendar/conversations/delta_inbox/prod-primary/`.
   - Cross-linked consolidation roadmap: `BrianV1981/aim-mobile-backup#9` (`v0.6.0` Sovereign Restore Engine) ↔ `BrianV1981/Ad-Free-SMS-Backup-Restore#25` (retire legacy repo once Restore lands).
   - Scaffolded sibling workspaces `../aim-recorder` (`AAC-LC .m4a @ 48 kbps`, now live & unified on `dev-phone`) and `../aim-vault` (harness-agnostic Zero-Trust Agentic Secret Broker).
+
+---
+
+## 5. Sovereign Restore Engine (`v0.6.0`, Issue #9 Closed) & `.m4a` Pipeline Verification
+
+- **Issue #9 (`v0.6.0`, `d7d39ab`, `65/65` unit tests green across 18 suites, `0` warnings):**
+  - Built pure-JVM streaming **`DeltaBundleReader`** (`AIMENC1` AES-256-GCM magic detection + streaming decryption, hardened SAX parsing for `sms_delta.xml` / `calls_delta.xml`, zip-slip path rejection, manifest-less fallback) and **`RestoreDeduplicationPolicy`** (normalized E.164/local phone matching + dual-scale sec/ms MMS fingerprinting) + **`RestoreEngine`**.
+  - Built strictly additive **`AndroidHandsetRestoreTarget`** (Zero-Deletion Handset Policy: duplicate-safe SMS/MMS/Call Log insertion, streaming raw binary MMS parts directly into `ContentResolver.openOutputStream`, and non-destructive audio extraction into `Documents/AIMRestoredAudio/<bundle_id>/`).
+  - Built 6-theme unified **`RestoreScreen`** & **`RestoreViewModel`** (1-tap SAF `.zip`/`.aimenc` picker, passphrase unlock + `"Use Saved Key"`, 4-stream toggles, temporary `ROLE_SMS` & `WRITE_CALL_LOG` guards with post-restore Default Messenger banner, live progress + receipt console), accessible from Dashboard and Settings → System, plus updated `docs/USER_GUIDE.md` and `UserGuideScreen.kt`.
+  - Installed `aim-mobile-backup-v0.6.0-debug.apk` (`versionCode=20`) on Brian's S23 (`dev-phone` over Wireless ADB).
+- **`aim-calendar` `.m4a`/`.ogg` Ingestion Already Live:** Verified empirically that `aim-calendar` shipped `ecc019d` (`Closes #44`) with `SUPPORTED_AUDIO_EXTENSIONS = (".amr", ".m4a", ".ogg")` + Schema v2 `.props` bookmarks/notes across `core/ingest_receiver.py`, `core/batch_diarize.py`, and `core/batch_ingest.py`, and `aim-receiver.service` is live and serving `200 OK` on `/api/v1/health`.
+- **`prod-primary` (`Wireless-ADB`) Upgrade:** Ready to push `v0.6.0` as soon as the primary production S23 reconnects to Home Wi-Fi with Wireless Debugging active (was offline on LAN during the `v0.6.0` rollout).
 
 See also: [architecture_and_origin.md](architecture_and_origin.md), [aim_calendar_wire_contract_v1.md](aim_calendar_wire_contract_v1.md), [android_storage_and_os_constraints.md](android_storage_and_os_constraints.md), and [device_onboarding_sop.md](device_onboarding_sop.md).
