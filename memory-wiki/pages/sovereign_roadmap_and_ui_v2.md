@@ -1,4 +1,4 @@
-# Sovereign Roadmap, Emerald Matrix UI & Empirical Verification (`v0.1.0 → v0.6.0`)
+# Sovereign Roadmap, Emerald Matrix UI & Empirical Verification (`v0.1.0 → v0.6.1`)
 
 > **Updated:** 2026-12-28 (Session `088e159f`)
 
@@ -74,6 +74,7 @@ All completed, promoted, and live-verified on Brian's S23 (`dev-phone`) with `61
   - Built 6-theme unified **`RestoreScreen`** & **`RestoreViewModel`** (1-tap SAF `.zip`/`.aimenc` picker, passphrase unlock + `"Use Saved Key"`, 4-stream toggles, temporary `ROLE_SMS` & `WRITE_CALL_LOG` guards with post-restore Default Messenger banner, live progress + receipt console), accessible from Dashboard and Settings → System, plus updated `docs/USER_GUIDE.md` and `UserGuideScreen.kt`.
   - Installed `aim-mobile-backup-v0.6.0-debug.apk` (`versionCode=20`) on Brian's S23 (`dev-phone` over Wireless ADB).
 - **`aim-calendar` `.m4a`/`.ogg` Ingestion Already Live:** Verified empirically that `aim-calendar` shipped `ecc019d` (`Closes #44`) with `SUPPORTED_AUDIO_EXTENSIONS = (".amr", ".m4a", ".ogg")` + Schema v2 `.props` bookmarks/notes across `core/ingest_receiver.py`, `core/batch_diarize.py`, and `core/batch_ingest.py`, and `aim-receiver.service` is live and serving `200 OK` on `/api/v1/health`.
-- **`prod-primary` (`Wireless-ADB`) Upgrade:** Ready to push `v0.6.0` as soon as the primary production S23 reconnects to Home Wi-Fi with Wireless Debugging active (was offline on LAN during the `v0.6.0` rollout).
+- **`prod-primary` (`Wireless-ADB`) Upgrade:** Ready to push `v0.6.1` as soon as the primary production S23 reconnects to Home Wi-Fi with Wireless Debugging active (was offline on LAN during the rollout).
+- **Issue #16 (`v0.6.1`, `b1f573d`, `66/66` unit tests green, `0` warnings):** Added `aim-recorder v0.5.0` Schema v2.1 support — lossless `.flac` audio discovery and paired `.props/media/<stem>_<offset_ms>.jpg` bookmark photo attachments across both Native Fast Path and SAF `DocumentsContract`, streamed into `audio/TalkerACR/All/.props/media/` and extracted non-destructively by `DeltaBundleReader`. Sideloaded `v0.6.1` (`versionCode=21`) onto `dev-phone`.
 
 See also: [architecture_and_origin.md](architecture_and_origin.md), [aim_calendar_wire_contract_v1.md](aim_calendar_wire_contract_v1.md), [android_storage_and_os_constraints.md](android_storage_and_os_constraints.md), and [device_onboarding_sop.md](device_onboarding_sop.md).
