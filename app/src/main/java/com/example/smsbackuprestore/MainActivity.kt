@@ -14,14 +14,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,8 +35,11 @@ import androidx.fragment.app.FragmentActivity
 import com.example.smsbackuprestore.data.auth.OAuthCallbackHandler
 import com.example.smsbackuprestore.data.state.DiagnosticLog
 import com.example.smsbackuprestore.data.state.SyncConfigStore
+import com.example.smsbackuprestore.ui.components.AimMatrixButton
 import com.example.smsbackuprestore.ui.theme.AdFreeSmsBackupTheme
 import com.example.smsbackuprestore.ui.theme.AimUiTheme
+import com.example.smsbackuprestore.ui.theme.LocalMatrixScramblePulse
+import com.example.smsbackuprestore.ui.theme.LocalMatrixScrambleTick
 import com.example.smsbackuprestore.worker.WorkManagerHelper
 import java.io.File
 
@@ -53,26 +57,32 @@ class MainActivity : FragmentActivity() {
             val configStore = remember { SyncConfigStore(this) }
             val initialConfig = remember { configStore.loadConfig() }
             var currentTheme by remember { mutableStateOf(AimUiTheme.fromKey(initialConfig.uiTheme)) }
+            var globalScrambleTick by remember { mutableIntStateOf(0) }
 
             AdFreeSmsBackupTheme(aimTheme = currentTheme) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
+                CompositionLocalProvider(
+                    LocalMatrixScramblePulse provides { globalScrambleTick++ },
+                    LocalMatrixScrambleTick provides globalScrambleTick
                 ) {
-                    if (initialConfig.biometricEnabled) {
-                        BiometricLockScreen(
-                            onUnlocked = {
-                                MainNavigation(
-                                    currentTheme = currentTheme,
-                                    onThemeChanged = { currentTheme = it }
-                                )
-                            }
-                        )
-                    } else {
-                        MainNavigation(
-                            currentTheme = currentTheme,
-                            onThemeChanged = { currentTheme = it }
-                        )
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        if (initialConfig.biometricEnabled) {
+                            BiometricLockScreen(
+                                onUnlocked = {
+                                    MainNavigation(
+                                        currentTheme = currentTheme,
+                                        onThemeChanged = { currentTheme = it }
+                                    )
+                                }
+                            )
+                        } else {
+                            MainNavigation(
+                                currentTheme = currentTheme,
+                                onThemeChanged = { currentTheme = it }
+                            )
+                        }
                     }
                 }
             }
@@ -155,12 +165,13 @@ fun BiometricLockScreen(onUnlocked: @Composable () -> Unit) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(errorMessage, color = MaterialTheme.colorScheme.error)
                     Spacer(modifier = Modifier.height(16.dp))
-                    Button(onClick = {
-                        hasError = false
-                        authenticate()
-                    }) {
-                        Text("Tap to Unlock")
-                    }
+                    AimMatrixButton(
+                        text = "Tap to Unlock",
+                        onClick = {
+                            hasError = false
+                            authenticate()
+                        }
+                    )
                 }
             } else {
                 CircularProgressIndicator()

@@ -43,5 +43,6 @@ class AimThemeAndScrambleTest {
 
         assertEquals(target, AimMatrixScramble.computeFrame(target, target.length))
         assertEquals(target, AimMatrixScramble.computeFrame(target, target.length + 5))
+        assertTrue(AimMatrixScramble.BUTTON_STEP > AimMatrixScramble.STEP)
     }
 }

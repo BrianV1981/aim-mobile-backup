@@ -38,13 +38,10 @@ import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -77,14 +74,19 @@ import com.example.smsbackuprestore.data.extraction.TalkerStorageMode
 import com.example.smsbackuprestore.data.model.SyncDestinationType
 import com.example.smsbackuprestore.rcs.RcsRoleHelper
 import com.example.smsbackuprestore.ui.components.AimGlassCard
+import com.example.smsbackuprestore.ui.components.AimMatrixButton
+import com.example.smsbackuprestore.ui.components.AimMatrixOutlinedButton
 import com.example.smsbackuprestore.ui.components.AimMonospacePill
 import com.example.smsbackuprestore.ui.components.AimSectionLabel
 import com.example.smsbackuprestore.ui.components.AimStatusDot
 import com.example.smsbackuprestore.ui.theme.AimMatrixBackground
+import com.example.smsbackuprestore.ui.theme.AimMatrixScramble
 import com.example.smsbackuprestore.ui.theme.AimScrambleText
 import com.example.smsbackuprestore.ui.theme.InterFontFamily
 import com.example.smsbackuprestore.ui.theme.JetBrainsMonoFamily
 import com.example.smsbackuprestore.ui.theme.LocalAimTokens
+import com.example.smsbackuprestore.ui.theme.LocalMatrixScramblePulse
+import com.example.smsbackuprestore.ui.theme.LocalMatrixScrambleTick
 import com.example.smsbackuprestore.ui.viewmodel.BackupViewModel
 import com.example.smsbackuprestore.ui.viewmodel.DeltaSyncUiState
 import com.example.smsbackuprestore.ui.viewmodel.ReceiverHealthUiState
@@ -103,6 +105,8 @@ fun DashboardScreen(
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     val tokens = LocalAimTokens.current
+    val pulseGlobal = LocalMatrixScramblePulse.current
+    val globalScrambleTick = LocalMatrixScrambleTick.current
 
     val requiredPermissions = arrayOf(
         Manifest.permission.READ_SMS,
@@ -179,34 +183,41 @@ fun DashboardScreen(
                         Column {
                             AimScrambleText(
                                 text = "A.I.M. MOBILE BACKUP",
-                                triggerKey = uiState.config.uiTheme,
+                                triggerKey = "${uiState.config.uiTheme}:$globalScrambleTick",
                                 fontFamily = InterFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
                                 letterSpacing = 0.5.sp,
                                 color = tokens.textPrimary,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                stepIncrement = AimMatrixScramble.BUTTON_STEP
                             )
                             Text(
-                                text = "4-STREAM DELTA SHIPPER · v0.5.7",
+                                text = "4-STREAM DELTA SHIPPER · v0.5.8",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
                                 letterSpacing = 0.7.sp,
                                 color = tokens.accent,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     },
                     actions = {
                         IconButton(onClick = {
+                            pulseGlobal()
                             refreshLocalGuards()
                             viewModel.refreshTelemetry()
                         }) {
                             Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh")
                         }
-                        IconButton(onClick = onNavigateToSettings) {
+                        IconButton(onClick = {
+                            pulseGlobal()
+                            onNavigateToSettings()
+                        }) {
                             Icon(imageVector = Icons.Default.Settings, contentDescription = "Settings")
                         }
                     }
@@ -223,7 +234,13 @@ fun DashboardScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Button(
+                    AimMatrixButton(
+                        text = when {
+                            isRunning -> "Syncing Delta..."
+                            !hasTelemetryPermissions -> "Grant Read Permissions & Sync"
+                            uiState.config.manualDefaultSmsForRcs && !isHoldingDefaultSms -> "Sync Delta (With RCS Switch)"
+                            else -> "Sync Delta Now"
+                        },
                         onClick = {
                             if (!hasTelemetryPermissions) {
                                 permissionLauncher.launch(requiredPermissions)
@@ -232,36 +249,14 @@ fun DashboardScreen(
                             }
                         },
                         enabled = !isRunning && (!hasTelemetryPermissions || uiState.config.isReadyForSync),
+                        icon = Icons.Default.Sync,
+                        iconSize = 20.dp,
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = tokens.accent,
-                            contentColor = tokens.accentFg,
-                            disabledContainerColor = tokens.borderStrong,
-                            disabledContentColor = tokens.textMuted
-                        ),
+                        fontSize = 15.sp,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Sync,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = when {
-                                isRunning -> "Syncing Delta..."
-                                !hasTelemetryPermissions -> "Grant Read Permissions & Sync"
-                                uiState.config.manualDefaultSmsForRcs && !isHoldingDefaultSms -> "Sync Delta (With RCS Switch)"
-                                else -> "Sync Delta Now"
-                            },
-                            fontFamily = InterFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            maxLines = 1
-                        )
-                    }
+                    )
                     val netLabel = if (uiState.config.requireUnmeteredWifi) "WI-FI ONLY" else "ANY NETWORK"
                     val periodicLabel = if (uiState.config.autoSyncEnabled) {
                         val interval = ScheduleDelayCalculator.formatIntervalLabel(uiState.config.syncIntervalMinutes)
@@ -332,19 +327,15 @@ fun DashboardScreen(
                             color = tokens.textSecondary
                         )
                         Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedButton(
+                        AimMatrixOutlinedButton(
+                            text = "Restore Google Messages as Default",
                             onClick = { RcsRoleHelper.openDefaultAppsSettings(context) },
+                            textColor = tokens.statusWarning,
                             border = BorderStroke(1.dp, tokens.statusWarning),
                             shape = RoundedCornerShape(10.dp),
+                            fontSize = 13.sp,
                             modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "Restore Google Messages as Default",
-                                fontFamily = InterFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                color = tokens.statusWarning
-                            )
-                        }
+                        )
                     }
                 }
 
@@ -453,49 +444,23 @@ fun DashboardScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        OutlinedButton(
+                        AimMatrixOutlinedButton(
+                            text = "Test Health",
                             onClick = { viewModel.testReceiverHealth() },
                             enabled = uiState.healthState !is ReceiverHealthUiState.Checking,
-                            border = BorderStroke(1.dp, tokens.borderStrong),
-                            shape = RoundedCornerShape(10.dp),
+                            icon = Icons.Default.HealthAndSafety,
+                            iconTint = tokens.accent,
+                            fontSize = 13.sp,
                             modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.HealthAndSafety,
-                                contentDescription = null,
-                                tint = tokens.accent,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Test Health",
-                                fontFamily = InterFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                color = tokens.textPrimary
-                            )
-                        }
-                        OutlinedButton(
+                        )
+                        AimMatrixOutlinedButton(
+                            text = "Configure",
                             onClick = onNavigateToSettings,
-                            border = BorderStroke(1.dp, tokens.borderStrong),
-                            shape = RoundedCornerShape(10.dp),
+                            icon = Icons.Default.Settings,
+                            iconTint = tokens.accentSecondary,
+                            fontSize = 13.sp,
                             modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Settings,
-                                contentDescription = null,
-                                tint = tokens.accentSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Configure",
-                                fontFamily = InterFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                color = tokens.textPrimary
-                            )
-                        }
+                        )
                     }
                 }
 
@@ -760,31 +725,18 @@ fun DashboardScreen(
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedButton(
+                    AimMatrixOutlinedButton(
+                        text = if (uiState.historyCount > 0) {
+                            "Sync History Ledger (${uiState.historyCount})"
+                        } else {
+                            "Sync History Ledger"
+                        },
                         onClick = onNavigateToHistory,
-                        border = BorderStroke(1.dp, tokens.borderStrong),
-                        shape = RoundedCornerShape(10.dp),
+                        icon = Icons.Default.History,
+                        iconTint = tokens.accentSecondary,
+                        fontSize = 13.sp,
                         modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.History,
-                            contentDescription = null,
-                            tint = tokens.accentSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (uiState.historyCount > 0) {
-                                "Sync History Ledger (${uiState.historyCount})"
-                            } else {
-                                "Sync History Ledger"
-                            },
-                            fontFamily = InterFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            color = tokens.textPrimary
-                        )
-                    }
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -814,7 +766,8 @@ fun DashboardScreen(
                 )
             },
             confirmButton = {
-                Button(
+                AimMatrixButton(
+                    text = "Switch & Sync",
                     onClick = {
                         showRcsRoleDialog = false
                         val intent = RcsRoleHelper.createRequestDefaultSmsIntent(context)
@@ -828,24 +781,17 @@ fun DashboardScreen(
                             viewModel.syncDeltaNow()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = tokens.accent,
-                        contentColor = tokens.accentFg
-                    )
-                ) {
-                    Text("Switch & Sync", fontWeight = FontWeight.Bold)
-                }
+                    shape = RoundedCornerShape(10.dp)
+                )
             },
             dismissButton = {
-                OutlinedButton(
+                AimMatrixOutlinedButton(
+                    text = "Sync Without RCS",
                     onClick = {
                         showRcsRoleDialog = false
                         viewModel.syncDeltaNow()
-                    },
-                    border = BorderStroke(1.dp, tokens.borderStrong)
-                ) {
-                    Text("Sync Without RCS", color = tokens.textPrimary)
-                }
+                    }
+                )
             }
         )
     }

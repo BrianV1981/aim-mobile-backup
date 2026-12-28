@@ -21,14 +21,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -56,12 +51,18 @@ import com.example.smsbackuprestore.data.model.SyncOutcomeStatus
 import com.example.smsbackuprestore.data.model.SyncTrigger
 import com.example.smsbackuprestore.data.state.SyncConfigStore
 import com.example.smsbackuprestore.ui.components.AimGlassCard
+import com.example.smsbackuprestore.ui.components.AimMatrixButton
+import com.example.smsbackuprestore.ui.components.AimMatrixChip
+import com.example.smsbackuprestore.ui.components.AimMatrixOutlinedButton
 import com.example.smsbackuprestore.ui.components.AimMonospacePill
-import com.example.smsbackuprestore.ui.components.AimSectionLabel
 import com.example.smsbackuprestore.ui.theme.AimMatrixBackground
+import com.example.smsbackuprestore.ui.theme.AimMatrixScramble
+import com.example.smsbackuprestore.ui.theme.AimScrambleText
 import com.example.smsbackuprestore.ui.theme.InterFontFamily
 import com.example.smsbackuprestore.ui.theme.JetBrainsMonoFamily
 import com.example.smsbackuprestore.ui.theme.LocalAimTokens
+import com.example.smsbackuprestore.ui.theme.LocalMatrixScramblePulse
+import com.example.smsbackuprestore.ui.theme.LocalMatrixScrambleTick
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -80,6 +81,8 @@ fun SyncHistoryScreen(
 ) {
     val context = LocalContext.current
     val tokens = LocalAimTokens.current
+    val pulseGlobal = LocalMatrixScramblePulse.current
+    val globalScrambleTick = LocalMatrixScrambleTick.current
     val historyStore = remember { SyncConfigStore(context).createSyncHistoryStore() }
 
     var entries by remember { mutableStateOf(historyStore.readEntries()) }
@@ -110,13 +113,6 @@ fun SyncHistoryScreen(
     val failedCount = remember(entries) { entries.count { it.outcome == SyncOutcomeStatus.FAILED } }
     val totalBytes = remember(entries) { entries.sumOf { it.bytesSent } }
 
-    val chipColors = FilterChipDefaults.filterChipColors(
-        selectedContainerColor = tokens.cardActive,
-        selectedLabelColor = tokens.accent,
-        containerColor = tokens.input,
-        labelColor = tokens.textSecondary
-    )
-
     AimMatrixBackground {
         Scaffold(
             containerColor = Color.Transparent,
@@ -130,29 +126,42 @@ fun SyncHistoryScreen(
                     ),
                     title = {
                         Column {
-                            Text(
+                            AimScrambleText(
                                 text = "SYNC HISTORY LEDGER",
+                                triggerKey = globalScrambleTick,
+                                color = tokens.textPrimary,
                                 fontFamily = JetBrainsMonoFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
-                                letterSpacing = 0.9.sp
+                                letterSpacing = 0.9.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                stepIncrement = AimMatrixScramble.BUTTON_STEP
                             )
                             Text(
                                 text = "LAST ${entries.size} OF 200 RUNS · sync_history.json",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
-                                color = tokens.accent
+                                color = tokens.accent,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     },
                     navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
+                        IconButton(onClick = {
+                            pulseGlobal()
+                            onNavigateBack()
+                        }) {
                             Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                     },
                     actions = {
                         if (entries.isNotEmpty()) {
-                            IconButton(onClick = { showClearDialog = true }) {
+                            IconButton(onClick = {
+                                pulseGlobal()
+                                showClearDialog = true
+                            }) {
                                 Icon(
                                     imageVector = Icons.Default.DeleteOutline,
                                     contentDescription = "Clear History"
@@ -189,19 +198,10 @@ fun SyncHistoryScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HistoryFilter.entries.forEach { filter ->
-                        FilterChip(
+                        AimMatrixChip(
+                            label = filter.label,
                             selected = selectedFilter == filter,
-                            onClick = { selectedFilter = filter },
-                            label = {
-                                Text(
-                                    text = filter.label,
-                                    fontFamily = JetBrainsMonoFamily,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            },
-                            colors = chipColors
+                            onClick = { selectedFilter = filter }
                         )
                     }
                 }
@@ -274,27 +274,23 @@ fun SyncHistoryScreen(
                 )
             },
             confirmButton = {
-                Button(
+                AimMatrixButton(
+                    text = "Clear Ledger",
                     onClick = {
                         historyStore.clear()
                         entries = emptyList()
                         showClearDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = tokens.statusError,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text("Clear Ledger", fontWeight = FontWeight.Bold)
-                }
+                    containerColor = tokens.statusError,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(10.dp)
+                )
             },
             dismissButton = {
-                OutlinedButton(
-                    onClick = { showClearDialog = false },
-                    border = BorderStroke(1.dp, tokens.borderStrong)
-                ) {
-                    Text("Cancel", color = tokens.textPrimary)
-                }
+                AimMatrixOutlinedButton(
+                    text = "Cancel",
+                    onClick = { showClearDialog = false }
+                )
             }
         )
     }

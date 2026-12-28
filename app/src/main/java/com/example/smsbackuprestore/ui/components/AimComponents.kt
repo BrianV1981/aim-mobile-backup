@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -45,16 +48,23 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.smsbackuprestore.ui.theme.AimMatrixScramble
 import com.example.smsbackuprestore.ui.theme.AimScrambleText
 import com.example.smsbackuprestore.ui.theme.AimUiTheme
 import com.example.smsbackuprestore.ui.theme.InterFontFamily
 import com.example.smsbackuprestore.ui.theme.JetBrainsMonoFamily
 import com.example.smsbackuprestore.ui.theme.LocalAimTokens
+import com.example.smsbackuprestore.ui.theme.LocalMatrixScramblePulse
 
 /**
  * Hairline-bordered Spotlight card inspired by aim-connect V4 Emerald Matrix.
@@ -181,6 +191,179 @@ fun AimSectionLabel(
 }
 
 /**
+ * Primary filled button with tactile Matrix character scramble on press + global wordmark pulse
+ * and strict no-wrap layout hygiene for Samsung One UI font scaling.
+ */
+@Composable
+fun AimMatrixButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+    iconSize: Dp = 18.dp,
+    containerColor: Color = LocalAimTokens.current.accent,
+    contentColor: Color = LocalAimTokens.current.accentFg,
+    shape: Shape = RoundedCornerShape(12.dp),
+    fontFamily: FontFamily = InterFontFamily,
+    fontWeight: FontWeight = FontWeight.Bold,
+    fontSize: TextUnit = 13.sp,
+    letterSpacing: TextUnit = TextUnit.Unspecified,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+    colors: ButtonColors? = null
+) {
+    val tokens = LocalAimTokens.current
+    val pulseGlobal = LocalMatrixScramblePulse.current
+    var pressNonce by remember { mutableIntStateOf(0) }
+    val resolvedTextColor = if (enabled) contentColor else tokens.textMuted
+
+    Button(
+        onClick = {
+            pressNonce++
+            pulseGlobal()
+            onClick()
+        },
+        enabled = enabled,
+        modifier = modifier,
+        contentPadding = contentPadding,
+        colors = colors ?: ButtonDefaults.buttonColors(
+            containerColor = containerColor,
+            contentColor = contentColor,
+            disabledContainerColor = tokens.borderStrong,
+            disabledContentColor = tokens.textMuted
+        ),
+        shape = shape
+    ) {
+        if (icon != null) {
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(iconSize))
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+        AimScrambleText(
+            text = text,
+            triggerKey = pressNonce,
+            color = resolvedTextColor,
+            fontFamily = fontFamily,
+            fontWeight = fontWeight,
+            fontSize = fontSize,
+            letterSpacing = letterSpacing,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            scrambleOnTap = false,
+            scrambleOnMount = false,
+            stepIncrement = AimMatrixScramble.BUTTON_STEP
+        )
+    }
+}
+
+/**
+ * Outlined button with tactile Matrix character scramble on press + global wordmark pulse
+ * and strict no-wrap layout hygiene.
+ */
+@Composable
+fun AimMatrixOutlinedButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+    iconSize: Dp = 16.dp,
+    iconTint: Color = LocalAimTokens.current.accent,
+    textColor: Color = LocalAimTokens.current.textPrimary,
+    border: BorderStroke? = BorderStroke(1.dp, LocalAimTokens.current.borderStrong),
+    shape: Shape = RoundedCornerShape(10.dp),
+    fontFamily: FontFamily = InterFontFamily,
+    fontWeight: FontWeight = FontWeight.SemiBold,
+    fontSize: TextUnit = 12.sp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+) {
+    val tokens = LocalAimTokens.current
+    val pulseGlobal = LocalMatrixScramblePulse.current
+    var pressNonce by remember { mutableIntStateOf(0) }
+    val resolvedTextColor = if (enabled) textColor else tokens.textMuted
+
+    OutlinedButton(
+        onClick = {
+            pressNonce++
+            pulseGlobal()
+            onClick()
+        },
+        enabled = enabled,
+        modifier = modifier,
+        border = border,
+        shape = shape,
+        contentPadding = contentPadding
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (enabled) iconTint else tokens.textMuted,
+                modifier = Modifier.size(iconSize)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+        AimScrambleText(
+            text = text,
+            triggerKey = pressNonce,
+            color = resolvedTextColor,
+            fontFamily = fontFamily,
+            fontWeight = fontWeight,
+            fontSize = fontSize,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            scrambleOnTap = false,
+            scrambleOnMount = false,
+            stepIncrement = AimMatrixScramble.BUTTON_STEP
+        )
+    }
+}
+
+/**
+ * Selectable chip / pill with tactile Matrix character scramble on press + global wordmark pulse.
+ */
+@Composable
+fun AimMatrixChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(8.dp),
+    accentColor: Color = LocalAimTokens.current.accent,
+    accentFg: Color = LocalAimTokens.current.accentFg
+) {
+    val tokens = LocalAimTokens.current
+    val pulseGlobal = LocalMatrixScramblePulse.current
+    var pressNonce by remember { mutableIntStateOf(0) }
+
+    AimScrambleText(
+        text = label,
+        triggerKey = pressNonce,
+        color = if (selected) accentFg else tokens.textSecondary,
+        fontFamily = JetBrainsMonoFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 11.sp,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        scrambleOnTap = false,
+        scrambleOnMount = false,
+        stepIncrement = AimMatrixScramble.BUTTON_STEP,
+        modifier = modifier
+            .clip(shape)
+            .background(if (selected) accentColor else tokens.input)
+            .border(1.dp, if (selected) accentColor else tokens.borderStrong, shape)
+            .clickable {
+                pressNonce++
+                pulseGlobal()
+                onClick()
+            }
+            .padding(horizontal = 12.dp, vertical = 7.dp)
+    )
+}
+
+/**
  * Compact contextual info icon that opens a plain-English Emerald Matrix explanation dialog.
  */
 @Composable
@@ -190,10 +373,14 @@ fun AimInfoBubble(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalAimTokens.current
+    val pulseGlobal = LocalMatrixScramblePulse.current
     var showDialog by remember { mutableStateOf(false) }
 
     IconButton(
-        onClick = { showDialog = true },
+        onClick = {
+            pulseGlobal()
+            showDialog = true
+        },
         modifier = modifier.size(28.dp)
     ) {
         Icon(
@@ -227,23 +414,18 @@ fun AimInfoBubble(
                 )
             },
             confirmButton = {
-                Button(
+                AimMatrixButton(
+                    text = "Got it",
                     onClick = { showDialog = false },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = tokens.accent,
-                        contentColor = tokens.accentFg
-                    ),
                     shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("Got it", fontFamily = InterFontFamily, fontWeight = FontWeight.Bold)
-                }
+                )
             }
         )
     }
 }
 
 /**
- * 2x2 visual theme swatch grid modeled directly on aim-connect's .theme-swatch-grid.
+ * 2-column visual theme swatch grid covering all 6 canonical A.I.M. themes.
  */
 @Composable
 fun AimThemeSwatchGrid(
@@ -285,6 +467,8 @@ private fun ThemeSwatchCard(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalAimTokens.current
+    val pulseGlobal = LocalMatrixScramblePulse.current
+    var pressNonce by remember { mutableIntStateOf(0) }
     val borderColor = if (selected) tokens.accent else tokens.borderHairline
     val cardBg = if (selected) tokens.cardActive else tokens.input
 
@@ -293,7 +477,11 @@ private fun ThemeSwatchCard(
             .clip(RoundedCornerShape(14.dp))
             .background(cardBg)
             .border(if (selected) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .clickable {
+                pressNonce++
+                pulseGlobal()
+                onClick()
+            }
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -322,24 +510,35 @@ private fun ThemeSwatchCard(
             )
             Spacer(modifier = Modifier.weight(1f))
             if (selected) {
-                Text(
+                AimScrambleText(
                     text = "ACTIVE",
+                    triggerKey = pressNonce,
+                    color = tokens.accent,
                     fontFamily = JetBrainsMonoFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 9.sp,
-                    color = tokens.accent
+                    maxLines = 1,
+                    softWrap = false,
+                    scrambleOnTap = false,
+                    scrambleOnMount = false,
+                    stepIncrement = AimMatrixScramble.BUTTON_STEP
                 )
             }
         }
         Column {
-            Text(
+            AimScrambleText(
                 text = theme.label,
+                triggerKey = pressNonce,
+                color = tokens.textPrimary,
                 fontFamily = InterFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,
-                color = tokens.textPrimary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                scrambleOnTap = false,
+                scrambleOnMount = false,
+                stepIncrement = AimMatrixScramble.BUTTON_STEP
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
@@ -348,6 +547,7 @@ private fun ThemeSwatchCard(
                 fontSize = 10.sp,
                 color = tokens.textMuted,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -453,64 +653,46 @@ fun AimCoffeeSupportCard(
                 color = tokens.textSecondary,
                 textAlign = TextAlign.Center
             )
-            Button(
+            AimMatrixButton(
+                text = "BUY ME A COFFEE",
                 onClick = onOpenCoffee,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFFFBBF24),
-                    contentColor = Color(0xFF09090B)
-                ),
+                icon = Icons.Default.LocalCafe,
+                iconSize = 16.dp,
+                containerColor = Color(0xFFFBBF24),
+                contentColor = Color(0xFF09090B),
                 shape = RoundedCornerShape(10.dp),
+                fontFamily = JetBrainsMonoFamily,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 12.sp,
+                letterSpacing = 0.5.sp,
                 modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(
-                    imageVector = Icons.Default.LocalCafe,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "BUY ME A COFFEE",
-                    fontFamily = JetBrainsMonoFamily,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 12.sp,
-                    letterSpacing = 0.5.sp,
-                    maxLines = 1
-                )
-            }
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
+                AimMatrixOutlinedButton(
+                    text = "[ GITHUB ]",
                     onClick = onOpenGithub,
+                    textColor = tokens.textSecondary,
                     border = BorderStroke(1.dp, tokens.borderStrong),
                     shape = RoundedCornerShape(9.dp),
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = "[ GITHUB ]",
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        color = tokens.textSecondary,
-                        maxLines = 1
-                    )
-                }
-                OutlinedButton(
+                )
+                AimMatrixOutlinedButton(
+                    text = "[ ECOSYSTEM ]",
                     onClick = onOpenEcosystem,
+                    textColor = tokens.textSecondary,
                     border = BorderStroke(1.dp, tokens.borderStrong),
                     shape = RoundedCornerShape(9.dp),
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = "[ ECOSYSTEM ]",
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        color = tokens.textSecondary,
-                        maxLines = 1
-                    )
-                }
+                )
             }
         }
     }

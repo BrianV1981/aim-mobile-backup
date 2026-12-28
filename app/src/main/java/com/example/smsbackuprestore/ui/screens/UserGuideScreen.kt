@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -15,8 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -26,7 +23,6 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -41,11 +37,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.smsbackuprestore.rcs.RcsRoleHelper
 import com.example.smsbackuprestore.ui.components.AimGlassCard
+import com.example.smsbackuprestore.ui.components.AimMatrixOutlinedButton
 import com.example.smsbackuprestore.ui.components.AimSectionLabel
 import com.example.smsbackuprestore.ui.theme.AimMatrixBackground
+import com.example.smsbackuprestore.ui.theme.AimMatrixScramble
+import com.example.smsbackuprestore.ui.theme.AimScrambleText
 import com.example.smsbackuprestore.ui.theme.InterFontFamily
 import com.example.smsbackuprestore.ui.theme.JetBrainsMonoFamily
 import com.example.smsbackuprestore.ui.theme.LocalAimTokens
+import com.example.smsbackuprestore.ui.theme.LocalMatrixScramblePulse
+import com.example.smsbackuprestore.ui.theme.LocalMatrixScrambleTick
 
 private const val WSL_FIREWALL_CMD =
     "New-NetFirewallRule -DisplayName \"AIMDeltaReceiver8765\" -Direction Inbound -LocalPort 8765 -Protocol TCP -Action Allow -Profile Any"
@@ -57,6 +58,8 @@ fun UserGuideScreen(
 ) {
     val context = LocalContext.current
     val tokens = LocalAimTokens.current
+    val pulseGlobal = LocalMatrixScramblePulse.current
+    val globalScrambleTick = LocalMatrixScrambleTick.current
 
     fun copyCommand(label: String, command: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -76,23 +79,33 @@ fun UserGuideScreen(
                     ),
                     title = {
                         Column {
-                            Text(
+                            AimScrambleText(
                                 text = "SOVEREIGN USER GUIDE",
+                                triggerKey = globalScrambleTick,
+                                color = tokens.textPrimary,
                                 fontFamily = JetBrainsMonoFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
-                                letterSpacing = 0.9.sp
+                                letterSpacing = 0.9.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                stepIncrement = AimMatrixScramble.BUTTON_STEP
                             )
                             Text(
                                 text = "OFFLINE HANDBOOK · docs/USER_GUIDE.md",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
-                                color = tokens.accent
+                                color = tokens.accent,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     },
                     navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
+                        IconButton(onClick = {
+                            pulseGlobal()
+                            onNavigateBack()
+                        }) {
                             Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                     }
@@ -243,25 +256,12 @@ private fun GuideCodeBox(code: String) {
 @Composable
 private fun CopyCommandButton(label: String, onClick: () -> Unit) {
     val tokens = LocalAimTokens.current
-    OutlinedButton(
+    AimMatrixOutlinedButton(
+        text = label,
         onClick = onClick,
-        border = BorderStroke(1.dp, tokens.borderStrong),
-        shape = RoundedCornerShape(10.dp),
+        icon = Icons.Default.ContentCopy,
+        iconSize = 15.dp,
+        iconTint = tokens.accentSecondary,
         modifier = Modifier.fillMaxWidth()
-    ) {
-        Icon(
-            imageVector = Icons.Default.ContentCopy,
-            contentDescription = null,
-            tint = tokens.accentSecondary,
-            modifier = Modifier.size(15.dp)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = label,
-            fontFamily = InterFontFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 12.sp,
-            color = tokens.textPrimary
-        )
-    }
+    )
 }

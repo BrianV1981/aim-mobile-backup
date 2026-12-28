@@ -45,15 +45,10 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -102,15 +97,22 @@ import com.example.smsbackuprestore.rcs.RcsRoleHelper
 import com.example.smsbackuprestore.ui.components.AimCoffeeSupportCard
 import com.example.smsbackuprestore.ui.components.AimGlassCard
 import com.example.smsbackuprestore.ui.components.AimInfoBubble
+import com.example.smsbackuprestore.ui.components.AimMatrixButton
+import com.example.smsbackuprestore.ui.components.AimMatrixChip
+import com.example.smsbackuprestore.ui.components.AimMatrixOutlinedButton
 import com.example.smsbackuprestore.ui.components.AimMonospacePill
 import com.example.smsbackuprestore.ui.components.AimSectionLabel
 import com.example.smsbackuprestore.ui.components.AimSovereignHeroCard
 import com.example.smsbackuprestore.ui.components.AimThemeSwatchGrid
 import com.example.smsbackuprestore.ui.theme.AimMatrixBackground
+import com.example.smsbackuprestore.ui.theme.AimMatrixScramble
+import com.example.smsbackuprestore.ui.theme.AimScrambleText
 import com.example.smsbackuprestore.ui.theme.AimUiTheme
 import com.example.smsbackuprestore.ui.theme.InterFontFamily
 import com.example.smsbackuprestore.ui.theme.JetBrainsMonoFamily
 import com.example.smsbackuprestore.ui.theme.LocalAimTokens
+import com.example.smsbackuprestore.ui.theme.LocalMatrixScramblePulse
+import com.example.smsbackuprestore.ui.theme.LocalMatrixScrambleTick
 import com.example.smsbackuprestore.worker.BatteryOptimizationHelper
 import com.example.smsbackuprestore.worker.ScheduleDelayCalculator
 import com.example.smsbackuprestore.worker.SyncNotificationHelper
@@ -134,6 +136,8 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val tokens = LocalAimTokens.current
+    val pulseGlobal = LocalMatrixScramblePulse.current
+    val globalScrambleTick = LocalMatrixScrambleTick.current
     val configStore = remember { SyncConfigStore(context) }
     val watermarkStore = remember { configStore.createWatermarkStore() }
     val oauthTokenStore = remember { configStore.createOAuthTokenStore() }
@@ -267,13 +271,6 @@ fun SettingsScreen(
         uncheckedBorderColor = tokens.borderStrong
     )
 
-    val chipColors = FilterChipDefaults.filterChipColors(
-        selectedContainerColor = tokens.cardActive,
-        selectedLabelColor = tokens.accent,
-        containerColor = tokens.input,
-        labelColor = tokens.textSecondary
-    )
-
     AimMatrixBackground {
         Scaffold(
             containerColor = Color.Transparent,
@@ -285,16 +282,24 @@ fun SettingsScreen(
                         navigationIconContentColor = tokens.textPrimary
                     ),
                     title = {
-                        Text(
+                        AimScrambleText(
                             text = "SETTINGS",
+                            triggerKey = "${currentTheme.key}:$globalScrambleTick",
+                            color = tokens.textPrimary,
                             fontFamily = JetBrainsMonoFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
-                            letterSpacing = 1.0.sp
+                            letterSpacing = 1.0.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            stepIncrement = AimMatrixScramble.BUTTON_STEP
                         )
                     },
                     navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
+                        IconButton(onClick = {
+                            pulseGlobal()
+                            onNavigateBack()
+                        }) {
                             Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                     }
@@ -319,6 +324,7 @@ fun SettingsScreen(
                 ) {
                     SettingsTab.entries.forEachIndexed { idx, tab ->
                         val active = idx == selectedTabIdx
+                        var tabPressNonce by remember { mutableIntStateOf(0) }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -329,19 +335,27 @@ fun SettingsScreen(
                                     color = if (active) tokens.accent.copy(alpha = 0.55f) else Color.Transparent,
                                     shape = RoundedCornerShape(9.dp)
                                 )
-                                .clickable { selectedTabIdx = idx }
+                                .clickable {
+                                    selectedTabIdx = idx
+                                    tabPressNonce++
+                                    pulseGlobal()
+                                }
                                 .padding(vertical = 9.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
+                            AimScrambleText(
                                 text = tab.label,
+                                triggerKey = tabPressNonce,
                                 fontFamily = InterFontFamily,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
-                                color = if (active) tokens.accent else tokens.textSecondary
+                                color = if (active) tokens.accent else tokens.textSecondary,
+                                scrambleOnTap = false,
+                                scrambleOnMount = false,
+                                stepIncrement = AimMatrixScramble.BUTTON_STEP
                             )
                         }
                     }
@@ -723,7 +737,8 @@ fun SettingsScreen(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Button(
+                                            AimMatrixButton(
+                                                text = if (isSignedIn) "Reconnect PKCE" else "Sign In (PKCE)",
                                                 onClick = {
                                                     OAuthCallbackHandler.launchBrowserSignIn(
                                                         context = context,
@@ -732,34 +747,25 @@ fun SettingsScreen(
                                                     )
                                                 },
                                                 enabled = config.oauthClientId.isNotBlank(),
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = tokens.accent,
-                                                    contentColor = tokens.accentFg
-                                                ),
                                                 shape = RoundedCornerShape(10.dp),
+                                                fontSize = 12.sp,
                                                 modifier = Modifier.weight(1f)
-                                            ) {
-                                                Text(
-                                                    text = if (isSignedIn) "Reconnect PKCE" else "Sign In (PKCE)",
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 12.sp,
-                                                    maxLines = 1
-                                                )
-                                            }
+                                            )
                                             if (isSignedIn) {
-                                                OutlinedButton(
+                                                AimMatrixOutlinedButton(
+                                                    text = "Sign Out",
                                                     onClick = {
                                                         oauthTokenStore.clearToken(provider)
                                                         Toast.makeText(context, "Signed out of ${provider.displayName}", Toast.LENGTH_SHORT).show()
                                                         persistConfig(config.copy(), rescheduleWorker = false)
                                                     },
+                                                    textColor = tokens.statusError,
                                                     border = BorderStroke(1.dp, tokens.statusError.copy(alpha = 0.5f)),
                                                     shape = RoundedCornerShape(10.dp)
-                                                ) {
-                                                    Text("Sign Out", color = tokens.statusError, fontSize = 12.sp)
-                                                }
+                                                )
                                             } else {
-                                                OutlinedButton(
+                                                AimMatrixOutlinedButton(
+                                                    text = "Copy URI",
                                                     onClick = {
                                                         copyToClipboard(
                                                             "OAuth Redirect URI",
@@ -767,11 +773,8 @@ fun SettingsScreen(
                                                             "Redirect URI copied"
                                                         )
                                                     },
-                                                    border = BorderStroke(1.dp, tokens.borderStrong),
                                                     shape = RoundedCornerShape(10.dp)
-                                                ) {
-                                                    Text("Copy URI", color = tokens.textPrimary, fontSize = 12.sp)
-                                                }
+                                                )
                                             }
                                         }
                                     }
@@ -1084,7 +1087,8 @@ fun SettingsScreen(
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
-                                OutlinedButton(
+                                AimMatrixOutlinedButton(
+                                    text = "Copy ADB Command",
                                     onClick = {
                                         copyToClipboard(
                                             "ADB Restricted RCS Command",
@@ -1092,24 +1096,11 @@ fun SettingsScreen(
                                             "ADB command copied to clipboard"
                                         )
                                     },
-                                    border = BorderStroke(1.dp, tokens.borderStrong),
-                                    shape = RoundedCornerShape(10.dp),
+                                    icon = Icons.Default.ContentCopy,
+                                    iconSize = 15.dp,
+                                    iconTint = tokens.accentSecondary,
                                     modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ContentCopy,
-                                        contentDescription = null,
-                                        tint = tokens.accentSecondary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "Copy ADB Command",
-                                        fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = tokens.textPrimary
-                                    )
-                                }
+                                )
                             }
 
                             // 2. Streams 1–3: SMS / Binary MMS / Call Logs
@@ -1182,11 +1173,10 @@ fun SettingsScreen(
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         listOf(40L, 80L, 120L).forEach { mb ->
                                             val bytes = mb * 1024L * 1024L
-                                            FilterChip(
+                                            AimMatrixChip(
+                                                label = "$mb MB",
                                                 selected = config.maxMmsMediaBatchBytes == bytes,
-                                                onClick = { persistConfig(config.copy(maxMmsMediaBatchBytes = bytes)) },
-                                                label = { Text("$mb MB", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp) },
-                                                colors = chipColors
+                                                onClick = { persistConfig(config.copy(maxMmsMediaBatchBytes = bytes)) }
                                             )
                                         }
                                     }
@@ -1229,7 +1219,10 @@ fun SettingsScreen(
                                     Switch(
                                         checked = config.includeTalkerAudio,
                                         colors = switchColors,
-                                        onCheckedChange = { persistConfig(config.copy(includeTalkerAudio = it)) }
+                                        onCheckedChange = {
+                                            pulseGlobal()
+                                            persistConfig(config.copy(includeTalkerAudio = it))
+                                        }
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
@@ -1246,7 +1239,8 @@ fun SettingsScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Button(
+                                        AimMatrixButton(
+                                            text = if (talkerEngine.hasAllFilesAccess()) "All Files OK" else "Grant All Files",
                                             onClick = {
                                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                                                     try {
@@ -1270,21 +1264,12 @@ fun SettingsScreen(
                                                     }
                                                 }
                                             },
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = tokens.accent,
-                                                contentColor = tokens.accentFg
-                                            ),
                                             shape = RoundedCornerShape(10.dp),
+                                            fontSize = 12.sp,
                                             modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text(
-                                                text = if (talkerEngine.hasAllFilesAccess()) "All Files OK" else "Grant All Files",
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 12.sp,
-                                                maxLines = 1
-                                            )
-                                        }
-                                        OutlinedButton(
+                                        )
+                                        AimMatrixOutlinedButton(
+                                            text = "Custom SAF",
                                             onClick = {
                                                 try {
                                                     safFolderLauncher.launch(null)
@@ -1293,17 +1278,9 @@ fun SettingsScreen(
                                                     Toast.makeText(context, "Unable to open folder picker", Toast.LENGTH_LONG).show()
                                                 }
                                             },
-                                            border = BorderStroke(1.dp, tokens.borderStrong),
                                             shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text(
-                                                text = "Custom SAF",
-                                                fontSize = 12.sp,
-                                                color = tokens.textPrimary,
-                                                maxLines = 1
-                                            )
-                                        }
+                                        )
                                     }
 
                                     Spacer(modifier = Modifier.height(12.dp))
@@ -1336,19 +1313,12 @@ fun SettingsScreen(
                                                         accentColor = tokens.accent
                                                     )
                                                 }
-                                                OutlinedButton(
+                                                AimMatrixOutlinedButton(
+                                                    text = "Switch Back to Built-In Recorders",
                                                     onClick = { persistConfig(config.copy(talkerSafTreeUri = null)) },
-                                                    border = BorderStroke(1.dp, tokens.borderStrong),
                                                     shape = RoundedCornerShape(10.dp),
                                                     modifier = Modifier.fillMaxWidth()
-                                                ) {
-                                                    Text(
-                                                        text = "Switch Back to Built-In Recorders",
-                                                        color = tokens.textPrimary,
-                                                        fontSize = 12.sp,
-                                                        maxLines = 1
-                                                    )
-                                                }
+                                                )
                                             }
                                         }
                                     } else {
@@ -1428,7 +1398,10 @@ fun SettingsScreen(
                                                     .clip(RoundedCornerShape(10.dp))
                                                     .background(tokens.input)
                                                     .border(1.dp, tokens.borderHairline, RoundedCornerShape(10.dp))
-                                                    .clickable { moreRecordersExpanded = !moreRecordersExpanded }
+                                                    .clickable {
+                                                    pulseGlobal()
+                                                    moreRecordersExpanded = !moreRecordersExpanded
+                                                }
                                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalAlignment = Alignment.CenterVertically
@@ -1537,11 +1510,10 @@ fun SettingsScreen(
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         listOf(25L, 50L, 100L).forEach { mb ->
                                             val bytes = mb * 1024L * 1024L
-                                            FilterChip(
+                                            AimMatrixChip(
+                                                label = "$mb MB",
                                                 selected = config.maxAudioBatchBytes == bytes,
-                                                onClick = { persistConfig(config.copy(maxAudioBatchBytes = bytes)) },
-                                                label = { Text("$mb MB", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp) },
-                                                colors = chipColors
+                                                onClick = { persistConfig(config.copy(maxAudioBatchBytes = bytes)) }
                                             )
                                         }
                                     }
@@ -1627,16 +1599,15 @@ fun SettingsScreen(
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         listOf(15L to "15s", 30L to "30s", 60L to "60s").forEach { (sec, label) ->
-                                            FilterChip(
+                                            AimMatrixChip(
+                                                label = label,
                                                 selected = config.instantSyncDebounceSeconds == sec,
                                                 onClick = {
                                                     persistConfig(
                                                         config.copy(instantSyncDebounceSeconds = sec),
                                                         rescheduleWorker = true
                                                     )
-                                                },
-                                                label = { Text(label, fontFamily = JetBrainsMonoFamily, fontSize = 11.sp) },
-                                                colors = chipColors
+                                                }
                                             )
                                         }
                                     }
@@ -1681,36 +1652,35 @@ fun SettingsScreen(
                                             body = "Pick a preset or choose Custom to enter any interval in minutes or hours (Android WorkManager requires at least 15 minutes)."
                                         )
                                     }
+                                    Spacer(modifier = Modifier.height(6.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         listOf(15L to "15m", 60L to "1h", 180L to "3h").forEach { (mins, label) ->
-                                            FilterChip(
+                                            AimMatrixChip(
+                                                label = label,
                                                 selected = !customIntervalExpanded && config.syncIntervalMinutes == mins,
                                                 onClick = {
                                                     customIntervalExpanded = false
                                                     persistConfig(config.copy(syncIntervalMinutes = mins), rescheduleWorker = true)
-                                                },
-                                                label = { Text(label, fontFamily = JetBrainsMonoFamily, fontSize = 11.sp) },
-                                                colors = chipColors
+                                                }
                                             )
                                         }
                                     }
+                                    Spacer(modifier = Modifier.height(8.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         listOf(360L to "6h", 1440L to "24h").forEach { (mins, label) ->
-                                            FilterChip(
+                                            AimMatrixChip(
+                                                label = label,
                                                 selected = !customIntervalExpanded && config.syncIntervalMinutes == mins,
                                                 onClick = {
                                                     customIntervalExpanded = false
                                                     persistConfig(config.copy(syncIntervalMinutes = mins), rescheduleWorker = true)
-                                                },
-                                                label = { Text(label, fontFamily = JetBrainsMonoFamily, fontSize = 11.sp) },
-                                                colors = chipColors
+                                                }
                                             )
                                         }
-                                        FilterChip(
+                                        AimMatrixChip(
+                                            label = "Custom",
                                             selected = customIntervalExpanded || config.syncIntervalMinutes !in presetIntervals,
-                                            onClick = { customIntervalExpanded = true },
-                                            label = { Text("Custom", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp) },
-                                            colors = chipColors
+                                            onClick = { customIntervalExpanded = true }
                                         )
                                     }
 
@@ -1739,19 +1709,18 @@ fun SettingsScreen(
                                                 colors = inputColors,
                                                 modifier = Modifier.weight(1f)
                                             )
-                                            FilterChip(
+                                            AimMatrixChip(
+                                                label = "Min",
                                                 selected = !customIntervalUnitIsHours,
-                                                onClick = { customIntervalUnitIsHours = false },
-                                                label = { Text("Min", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp) },
-                                                colors = chipColors
+                                                onClick = { customIntervalUnitIsHours = false }
                                             )
-                                            FilterChip(
+                                            AimMatrixChip(
+                                                label = "Hrs",
                                                 selected = customIntervalUnitIsHours,
-                                                onClick = { customIntervalUnitIsHours = true },
-                                                label = { Text("Hrs", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp) },
-                                                colors = chipColors
+                                                onClick = { customIntervalUnitIsHours = true }
                                             )
-                                            Button(
+                                            AimMatrixButton(
+                                                text = "Set",
                                                 onClick = {
                                                     if (candidateMins != null) {
                                                         persistConfig(
@@ -1766,14 +1735,9 @@ fun SettingsScreen(
                                                     }
                                                 },
                                                 enabled = customValid,
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = tokens.accent,
-                                                    contentColor = tokens.accentFg
-                                                ),
-                                                shape = RoundedCornerShape(10.dp)
-                                            ) {
-                                                Text("Set", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                            }
+                                                shape = RoundedCornerShape(10.dp),
+                                                fontSize = 12.sp
+                                            )
                                         }
                                         if (customIntervalInput.isNotBlank() && !customValid) {
                                             Text(
@@ -1927,7 +1891,8 @@ fun SettingsScreen(
                                 )
                                 if (!isBatteryExempt) {
                                     Spacer(modifier = Modifier.height(10.dp))
-                                    Button(
+                                    AimMatrixButton(
+                                        text = "Disable Battery Optimization (1-Tap)",
                                         onClick = {
                                             try {
                                                 batteryExemptionLauncher.launch(
@@ -1949,20 +1914,10 @@ fun SettingsScreen(
                                                 }
                                             }
                                         },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = tokens.accent,
-                                            contentColor = tokens.accentFg
-                                        ),
                                         shape = RoundedCornerShape(10.dp),
+                                        fontSize = 12.sp,
                                         modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = "Disable Battery Optimization (1-Tap)",
-                                            fontFamily = InterFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
-                                        )
-                                    }
+                                    )
                                 }
 
                                 Spacer(modifier = Modifier.height(12.dp))
@@ -2018,22 +1973,13 @@ fun SettingsScreen(
                                 )
                                 if (!hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                     Spacer(modifier = Modifier.height(10.dp))
-                                    OutlinedButton(
+                                    AimMatrixOutlinedButton(
+                                        text = "Enable Failure Alert Notifications",
                                         onClick = {
                                             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                         },
-                                        border = BorderStroke(1.dp, tokens.borderStrong),
-                                        shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = "Enable Failure Alert Notifications",
-                                            fontFamily = InterFontFamily,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 12.sp,
-                                            color = tokens.textPrimary
-                                        )
-                                    }
+                                    )
                                 }
                             }
                         }
@@ -2069,49 +2015,24 @@ fun SettingsScreen(
                             // 2. Sovereign User Guide & Audit Ledger
                             AimSectionLabel("Handbook & Audit Ledger")
                             AimGlassCard {
-                                OutlinedButton(
+                                AimMatrixOutlinedButton(
+                                    text = "Sovereign User Guide",
                                     onClick = onNavigateToGuide,
+                                    icon = Icons.AutoMirrored.Filled.MenuBook,
+                                    iconTint = tokens.accent,
                                     border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.55f)),
-                                    shape = RoundedCornerShape(10.dp),
+                                    fontSize = 13.sp,
                                     modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                                        contentDescription = null,
-                                        tint = tokens.accent,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "Sovereign User Guide",
-                                        fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        color = tokens.textPrimary
-                                    )
-                                }
+                                )
                                 Spacer(modifier = Modifier.height(8.dp))
-                                OutlinedButton(
+                                AimMatrixOutlinedButton(
+                                    text = "Sync History Ledger",
                                     onClick = onNavigateToHistory,
-                                    border = BorderStroke(1.dp, tokens.borderStrong),
-                                    shape = RoundedCornerShape(10.dp),
+                                    icon = Icons.Default.History,
+                                    iconTint = tokens.accentSecondary,
+                                    fontSize = 13.sp,
                                     modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.History,
-                                        contentDescription = null,
-                                        tint = tokens.accentSecondary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "Sync History Ledger",
-                                        fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        color = tokens.textPrimary
-                                    )
-                                }
+                                )
                             }
 
                             // 3. Security & Diagnostics
@@ -2127,7 +2048,8 @@ fun SettingsScreen(
                                 Spacer(modifier = Modifier.height(12.dp))
                                 HorizontalDivider(color = tokens.borderHairline)
                                 Spacer(modifier = Modifier.height(12.dp))
-                                OutlinedButton(
+                                AimMatrixOutlinedButton(
+                                    text = "Copy Diagnostic Report",
                                     onClick = {
                                         val report = DiagnosticLog.buildReport(
                                             config = config,
@@ -2140,45 +2062,26 @@ fun SettingsScreen(
                                             "Diagnostic report copied to clipboard (token redacted)"
                                         )
                                     },
-                                    border = BorderStroke(1.dp, tokens.borderStrong),
-                                    shape = RoundedCornerShape(10.dp),
+                                    icon = Icons.Default.ContentCopy,
+                                    iconTint = tokens.accent,
+                                    fontSize = 13.sp,
                                     modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ContentCopy,
-                                        contentDescription = null,
-                                        tint = tokens.accent,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "Copy Diagnostic Report",
-                                        fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        color = tokens.textPrimary
-                                    )
-                                }
+                                )
                                 Spacer(modifier = Modifier.height(8.dp))
-                                OutlinedButton(
+                                AimMatrixOutlinedButton(
+                                    text = "Reset Local Watermarks",
                                     onClick = { showResetDialog = true },
+                                    textColor = tokens.statusError,
                                     border = BorderStroke(1.dp, tokens.statusError.copy(alpha = 0.5f)),
-                                    shape = RoundedCornerShape(10.dp),
+                                    fontSize = 13.sp,
                                     modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = "Reset Local Watermarks",
-                                        fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = tokens.statusError
-                                    )
-                                }
+                                )
                             }
 
                             // 4. Sovereign Open-Source & Buy Me a Coffee Support Card
                             AimSectionLabel("Support Open Source")
                             AimCoffeeSupportCard(
-                                appTitleAndVersion = "A.I.M. MOBILE BACKUP v0.5.7 · MIT LICENSE",
+                                appTitleAndVersion = "A.I.M. MOBILE BACKUP v0.5.8 · MIT LICENSE",
                                 description = "Proudly 100% ad-free and open-source. If this tool helps you own your mobile data, consider buying me a coffee to keep the A.I.M. stack humming.",
                                 onOpenCoffee = { openExternalUrl("https://buymeacoffee.com/brianv1981") },
                                 onOpenGithub = { openExternalUrl("https://github.com/BrianV1981/aim-mobile-backup") },
@@ -2206,27 +2109,23 @@ fun SettingsScreen(
                 )
             },
             confirmButton = {
-                Button(
+                AimMatrixButton(
+                    text = "Reset Watermarks",
                     onClick = {
                         watermarkStore.resetAllState()
                         showResetDialog = false
                         Toast.makeText(context, "Local watermarks reset", Toast.LENGTH_SHORT).show()
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = tokens.statusError,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text("Reset Watermarks")
-                }
+                    containerColor = tokens.statusError,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(10.dp)
+                )
             },
             dismissButton = {
-                OutlinedButton(
-                    onClick = { showResetDialog = false },
-                    border = BorderStroke(1.dp, tokens.borderStrong)
-                ) {
-                    Text("Cancel", color = tokens.textPrimary)
-                }
+                AimMatrixOutlinedButton(
+                    text = "Cancel",
+                    onClick = { showResetDialog = false }
+                )
             }
         )
     }
@@ -2239,6 +2138,7 @@ private fun AudioSourceRow(
     onToggle: (Boolean) -> Unit
 ) {
     val tokens = LocalAimTokens.current
+    val pulseGlobal = LocalMatrixScramblePulse.current
     val activeBorder = if (inspection.isEnabled) {
         tokens.accent.copy(alpha = 0.55f)
     } else {
@@ -2284,7 +2184,10 @@ private fun AudioSourceRow(
         Switch(
             checked = inspection.isEnabled,
             colors = switchColors,
-            onCheckedChange = onToggle
+            onCheckedChange = {
+                pulseGlobal()
+                onToggle(it)
+            }
         )
     }
 }
@@ -2297,6 +2200,8 @@ private fun DestinationSelectorPill(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalAimTokens.current
+    val pulseGlobal = LocalMatrixScramblePulse.current
+    var pressNonce by remember { mutableIntStateOf(0) }
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
@@ -2306,19 +2211,27 @@ private fun DestinationSelectorPill(
                 color = if (selected) tokens.accent.copy(alpha = 0.7f) else tokens.borderStrong,
                 shape = RoundedCornerShape(10.dp)
             )
-            .clickable(onClick = onClick)
+            .clickable {
+                pressNonce++
+                pulseGlobal()
+                onClick()
+            }
             .padding(horizontal = 6.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
+        AimScrambleText(
             text = label,
+            triggerKey = pressNonce,
             fontFamily = JetBrainsMonoFamily,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             fontSize = 11.sp,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
-            color = if (selected) tokens.accent else tokens.textSecondary
+            color = if (selected) tokens.accent else tokens.textSecondary,
+            scrambleOnTap = false,
+            scrambleOnMount = false,
+            stepIncrement = AimMatrixScramble.BUTTON_STEP
         )
     }
 }
@@ -2335,6 +2248,7 @@ private fun SettingsToggleRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     val tokens = LocalAimTokens.current
+    val pulseGlobal = LocalMatrixScramblePulse.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -2369,7 +2283,10 @@ private fun SettingsToggleRow(
             checked = checked,
             enabled = enabled,
             colors = switchColors,
-            onCheckedChange = onCheckedChange
+            onCheckedChange = {
+                pulseGlobal()
+                onCheckedChange(it)
+            }
         )
     }
 }
