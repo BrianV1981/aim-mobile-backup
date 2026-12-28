@@ -36,6 +36,9 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -86,6 +89,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.smsbackuprestore.data.auth.OAuthCallbackHandler
 import com.example.smsbackuprestore.data.auth.OAuthPkceEngine
 import com.example.smsbackuprestore.data.auth.OAuthProvider
+import com.example.smsbackuprestore.data.extraction.AudioSourceInspection
+import com.example.smsbackuprestore.data.extraction.AudioSourceRegistry
 import com.example.smsbackuprestore.data.extraction.TalkerAcrDiffPlanner
 import com.example.smsbackuprestore.data.extraction.TalkerAcrSyncEngine
 import com.example.smsbackuprestore.data.model.DeltaSyncConfig
@@ -140,7 +145,13 @@ fun SettingsScreen(
     var showEncryptionPass by remember { mutableStateOf(false) }
     val oauthRevision by OAuthCallbackHandler.authRevision.collectAsState()
     var showResetDialog by remember { mutableStateOf(false) }
-    var storageStatus by remember { mutableStateOf(talkerEngine.inspectStorageStatus(config.talkerSafTreeUri)) }
+    var storageStatus by remember {
+        mutableStateOf(talkerEngine.inspectStorageStatus(config.talkerSafTreeUri, config.enabledAudioSources))
+    }
+    var audioSourceInspections by remember {
+        mutableStateOf(talkerEngine.inspectAudioSources(config.enabledAudioSources))
+    }
+    var moreRecordersExpanded by remember { mutableStateOf(false) }
     var isBatteryExempt by remember { mutableStateOf(BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)) }
     var hasNotificationPermission by remember { mutableStateOf(SyncNotificationHelper.hasNotificationPermission(context)) }
     val presetIntervals = remember { setOf(15L, 60L, 180L, 360L, 1440L) }
@@ -157,10 +168,11 @@ fun SettingsScreen(
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, config.talkerSafTreeUri) {
+    DisposableEffect(lifecycleOwner, config.talkerSafTreeUri, config.enabledAudioSources) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                storageStatus = talkerEngine.inspectStorageStatus(config.talkerSafTreeUri)
+                storageStatus = talkerEngine.inspectStorageStatus(config.talkerSafTreeUri, config.enabledAudioSources)
+                audioSourceInspections = talkerEngine.inspectAudioSources(config.enabledAudioSources)
                 isBatteryExempt = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(context)
                 hasNotificationPermission = SyncNotificationHelper.hasNotificationPermission(context)
             }
@@ -191,7 +203,8 @@ fun SettingsScreen(
     fun persistConfig(updated: DeltaSyncConfig, rescheduleWorker: Boolean = false) {
         config = updated
         configStore.saveConfig(updated)
-        storageStatus = talkerEngine.inspectStorageStatus(updated.talkerSafTreeUri)
+        storageStatus = talkerEngine.inspectStorageStatus(updated.talkerSafTreeUri, updated.enabledAudioSources)
+        audioSourceInspections = talkerEngine.inspectAudioSources(updated.enabledAudioSources)
         if (rescheduleWorker) {
             WorkManagerHelper.scheduleDeltaSync(context, updated)
         }
@@ -206,7 +219,8 @@ fun SettingsScreen(
     val allFilesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
-        storageStatus = talkerEngine.inspectStorageStatus(config.talkerSafTreeUri)
+        storageStatus = talkerEngine.inspectStorageStatus(config.talkerSafTreeUri, config.enabledAudioSources)
+        audioSourceInspections = talkerEngine.inspectAudioSources(config.enabledAudioSources)
     }
 
     val safFolderLauncher = rememberLauncherForActivityResult(
@@ -1177,24 +1191,54 @@ fun SettingsScreen(
                                 }
                             }
 
-                            // 3. Stream 4: A.I.M. Recorder & TalkerACR Audio
-                            AimSectionLabel("Stream 4 · A.I.M. Recorder & TalkerACR")
-                            AimGlassCard {
-                                SettingsToggleRow(
-                                    title = "Include Audio (.m4a/.amr + .props)",
-                                    subtitle = "Strictly read-only auto-scan of Documents/AIMRecorder/All, Documents/TalkerACR/All, and TalkerACR/All (or custom SAF folder). Supports instant A.I.M. Recorder handshake.",
-                                    checked = config.includeTalkerAudio,
-                                    switchColors = switchColors,
-                                    onCheckedChange = { persistConfig(config.copy(includeTalkerAudio = it)) }
-                                )
-                                if (config.includeTalkerAudio) {
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Text(
-                                        text = "Source: ${storageStatus.resolvedPathLabel}",
-                                        fontFamily = JetBrainsMonoFamily,
-                                        fontSize = 11.sp,
-                                        color = tokens.textMuted
+                            // 3. Stream 4: Universal Call & Voice Audio Source Hub
+                            AimSectionLabel("Stream 4 · Call & Voice Audio")
+                            AimGlassCard(highlighted = config.includeTalkerAudio) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.GraphicEq,
+                                            contentDescription = null,
+                                            tint = if (config.includeTalkerAudio) tokens.accent else tokens.textMuted,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "Call & Voice Audio",
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 14.sp,
+                                            color = tokens.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    AimInfoBubble(
+                                        title = "Universal Call & Voice Recorder Hub",
+                                        body = "Strictly read-only sync from whichever recorder(s) you enable below. Switching from Talker ACR or Cube ACR to A.I.M. Recorder is seamless — synced_audio_manifest.json tracks every previously uploaded file across all sources so nothing duplicates or gets lost."
                                     )
+                                    Switch(
+                                        checked = config.includeTalkerAudio,
+                                        colors = switchColors,
+                                        onCheckedChange = { persistConfig(config.copy(includeTalkerAudio = it)) }
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Strictly read-only sync from selected recorders.",
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 12.sp,
+                                    color = tokens.textSecondary
+                                )
+
+                                if (config.includeTalkerAudio) {
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1234,7 +1278,8 @@ fun SettingsScreen(
                                             Text(
                                                 text = if (talkerEngine.hasAllFilesAccess()) "All Files OK" else "Grant All Files",
                                                 fontWeight = FontWeight.Bold,
-                                                fontSize = 12.sp
+                                                fontSize = 12.sp,
+                                                maxLines = 1
                                             )
                                         }
                                         OutlinedButton(
@@ -1251,23 +1296,186 @@ fun SettingsScreen(
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Text(
-                                                text = "SAF Folder",
+                                                text = "Custom SAF",
                                                 fontSize = 12.sp,
-                                                color = tokens.textPrimary
+                                                color = tokens.textPrimary,
+                                                maxLines = 1
                                             )
                                         }
                                     }
+
+                                    Spacer(modifier = Modifier.height(12.dp))
+
                                     if (!config.talkerSafTreeUri.isNullOrBlank()) {
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        OutlinedButton(
-                                            onClick = { persistConfig(config.copy(talkerSafTreeUri = null)) },
-                                            border = BorderStroke(1.dp, tokens.borderStrong),
-                                            shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.fillMaxWidth()
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(tokens.consoleBg)
+                                                .border(1.dp, tokens.accent.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                                .padding(12.dp)
                                         ) {
-                                            Text("Clear SAF Override (Use Auto-Detect)", color = tokens.textPrimary, fontSize = 12.sp)
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = storageStatus.resolvedPathLabel,
+                                                        fontFamily = InterFontFamily,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 13.sp,
+                                                        color = tokens.textPrimary,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    AimMonospacePill(
+                                                        text = "SAF OVERRIDE",
+                                                        accentColor = tokens.accent
+                                                    )
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { persistConfig(config.copy(talkerSafTreeUri = null)) },
+                                                    border = BorderStroke(1.dp, tokens.borderStrong),
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text(
+                                                        text = "Switch Back to Built-In Recorders",
+                                                        color = tokens.textPrimary,
+                                                        fontSize = 12.sp,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        val detectedSources = audioSourceInspections.filter { it.isDetected }
+                                        val otherSources = audioSourceInspections.filterNot { it.isDetected }
+                                        val hasAllFiles = talkerEngine.hasAllFilesAccess()
+
+                                        fun toggleSource(sourceId: String, checked: Boolean) {
+                                            val updatedSet = config.enabledAudioSources.toMutableSet()
+                                            if (checked) updatedSet.add(sourceId) else updatedSet.remove(sourceId)
+                                            persistConfig(
+                                                config.copy(
+                                                    enabledAudioSources = AudioSourceRegistry.normalizeEnabledIds(updatedSet)
+                                                )
+                                            )
+                                        }
+
+                                        if (!hasAllFiles) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(tokens.consoleBg)
+                                                    .border(1.dp, tokens.borderHairline, RoundedCornerShape(10.dp))
+                                                    .padding(10.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Grant All Files access above to auto-detect installed recorders, or pick a Custom SAF folder.",
+                                                    fontFamily = InterFontFamily,
+                                                    fontSize = 12.sp,
+                                                    color = tokens.textSecondary
+                                                )
+                                            }
+                                        } else if (detectedSources.isNotEmpty()) {
+                                            Text(
+                                                text = "DETECTED ON DEVICE",
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 10.sp,
+                                                letterSpacing = 0.8.sp,
+                                                color = tokens.accent
+                                            )
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                detectedSources.forEach { inspection ->
+                                                    AudioSourceRow(
+                                                        inspection = inspection,
+                                                        switchColors = switchColors,
+                                                        onToggle = { checked -> toggleSource(inspection.profile.id, checked) }
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(tokens.consoleBg)
+                                                    .border(1.dp, tokens.borderHairline, RoundedCornerShape(10.dp))
+                                                    .padding(10.dp)
+                                            ) {
+                                                Text(
+                                                    text = "No default recorder folders found yet. Pre-enable a recorder below or choose Custom SAF.",
+                                                    fontFamily = InterFontFamily,
+                                                    fontSize = 12.sp,
+                                                    color = tokens.textSecondary
+                                                )
+                                            }
+                                        }
+
+                                        if (otherSources.isNotEmpty()) {
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            val enabledOtherCount = otherSources.count { it.isEnabled }
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(tokens.input)
+                                                    .border(1.dp, tokens.borderHairline, RoundedCornerShape(10.dp))
+                                                    .clickable { moreRecordersExpanded = !moreRecordersExpanded }
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "More Supported Recorders (${otherSources.size})",
+                                                    fontFamily = InterFontFamily,
+                                                    fontWeight = FontWeight.Medium,
+                                                    fontSize = 12.sp,
+                                                    color = tokens.textSecondary,
+                                                    modifier = Modifier.weight(1f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (enabledOtherCount > 0) {
+                                                    AimMonospacePill(
+                                                        text = "$enabledOtherCount ON",
+                                                        accentColor = tokens.accent
+                                                    )
+                                                }
+                                                Icon(
+                                                    imageVector = if (moreRecordersExpanded) {
+                                                        Icons.Default.ExpandLess
+                                                    } else {
+                                                        Icons.Default.ExpandMore
+                                                    },
+                                                    contentDescription = null,
+                                                    tint = tokens.textSecondary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+
+                                            if (moreRecordersExpanded) {
+                                                Spacer(modifier = Modifier.height(8.dp))
+                                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    otherSources.forEach { inspection ->
+                                                        AudioSourceRow(
+                                                            inspection = inspection,
+                                                            switchColors = switchColors,
+                                                            onToggle = { checked -> toggleSource(inspection.profile.id, checked) }
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
+
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    HorizontalDivider(color = tokens.borderHairline)
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1283,7 +1491,7 @@ fun SettingsScreen(
                                         )
                                         AimInfoBubble(
                                             title = "Audio Baseline Cutoff",
-                                            body = "Prevents flooding the receiver with 15,000+ historical .amr/.m4a recordings already diarized on aim-calendar. Files are never deleted from your phone."
+                                            body = "Prevents flooding the receiver with 15,000+ historical recordings already diarized on aim-calendar. Files are never deleted from your phone."
                                         )
                                     }
                                     OutlinedTextField(
@@ -1295,7 +1503,7 @@ fun SettingsScreen(
                                         supportingText = {
                                             Text(
                                                 text = if (audioCutoffValid) {
-                                                    "Skips older historical recordings already diarized on aim-calendar (prevents 15k+ file flood)."
+                                                    "Skips older historical recordings already archived (prevents 15k+ file flood)."
                                                 } else {
                                                     "Use YYYY-MM-DD format."
                                                 },
@@ -2029,6 +2237,63 @@ fun SettingsScreen(
                     Text("Cancel", color = tokens.textPrimary)
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun AudioSourceRow(
+    inspection: AudioSourceInspection,
+    switchColors: androidx.compose.material3.SwitchColors,
+    onToggle: (Boolean) -> Unit
+) {
+    val tokens = LocalAimTokens.current
+    val activeBorder = if (inspection.isEnabled) {
+        tokens.accent.copy(alpha = 0.55f)
+    } else {
+        tokens.borderHairline
+    }
+    val metaLine = if (inspection.isDetected) {
+        val countLabel = if (inspection.audioFileCount == 1) "1 file" else "${inspection.audioFileCount} files"
+        "$countLabel · ${inspection.profile.formatHint}"
+    } else {
+        "Not found · ${inspection.profile.relativeSubpaths.first()}"
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(tokens.consoleBg)
+            .border(1.dp, activeBorder, RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = inspection.profile.displayName,
+                fontFamily = InterFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                color = if (inspection.isEnabled) tokens.textPrimary else tokens.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = metaLine,
+                fontFamily = JetBrainsMonoFamily,
+                fontSize = 10.sp,
+                color = if (inspection.isDetected && inspection.isEnabled) tokens.accent else tokens.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Switch(
+            checked = inspection.isEnabled,
+            colors = switchColors,
+            onCheckedChange = onToggle
         )
     }
 }

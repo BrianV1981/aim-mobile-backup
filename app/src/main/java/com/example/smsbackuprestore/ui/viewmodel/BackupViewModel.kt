@@ -115,7 +115,10 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
             val config = configStore.loadConfig()
             val watermarks = watermarkStore.readWatermarks()
             val syncedAudioManifest = watermarkStore.readSyncedAudioManifest()
-            val storageStatus = talkerEngine.inspectStorageStatus(config.talkerSafTreeUri)
+            val storageStatus = talkerEngine.inspectStorageStatus(
+                config.talkerSafTreeUri,
+                config.enabledAudioSources
+            )
             val pendingAudio = if (config.includeTalkerAudio && storageStatus.isAccessible) {
                 try {
                     val (plan, _) = talkerEngine.planAudioBatch(config, syncedAudioManifest)

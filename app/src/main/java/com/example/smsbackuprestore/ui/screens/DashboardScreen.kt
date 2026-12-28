@@ -72,6 +72,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.smsbackuprestore.data.extraction.AudioSourceRegistry
 import com.example.smsbackuprestore.data.extraction.TalkerStorageMode
 import com.example.smsbackuprestore.data.model.SyncDestinationType
 import com.example.smsbackuprestore.rcs.RcsRoleHelper
@@ -186,7 +187,7 @@ fun DashboardScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "4-STREAM DELTA SHIPPER · v0.5.4",
+                                text = "4-STREAM DELTA SHIPPER · v0.5.5",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
                                 letterSpacing = 0.7.sp,
@@ -549,9 +550,14 @@ fun DashboardScreen(
                         TalkerStorageMode.NOT_GRANTED -> tokens.statusWarning
                         else -> tokens.accentSecondary
                     }
+                    val audioCardTitle = AudioSourceRegistry.formatDashboardTitle(
+                        enabledIds = uiState.config.enabledAudioSources,
+                        hasSafOverride = !uiState.config.talkerSafTreeUri.isNullOrBlank(),
+                        includeAudio = uiState.config.includeTalkerAudio
+                    )
                     StreamMetricCard(
                         icon = Icons.Default.GraphicEq,
-                        title = "CALL AUDIO",
+                        title = audioCardTitle,
                         horizon = "${uiState.syncedAudioCount} synced · ${uiState.pendingAudioCount} q",
                         badge = talkerBadge,
                         badgeColor = talkerBadgeColor,

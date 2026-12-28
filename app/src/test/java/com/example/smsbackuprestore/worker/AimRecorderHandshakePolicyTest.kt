@@ -1,5 +1,6 @@
 package com.example.smsbackuprestore.worker
 
+import com.example.smsbackuprestore.data.extraction.AudioSourceRegistry
 import com.example.smsbackuprestore.data.model.DeltaSyncConfig
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -26,6 +27,20 @@ class AimRecorderHandshakePolicyTest {
     fun shouldEnqueueSync_requiresReadyConfigAndEnabledAudioStream() {
         assertTrue(AimRecorderHandshakePolicy.shouldEnqueueSync(validConfig(includeAudio = true)))
         assertFalse(AimRecorderHandshakePolicy.shouldEnqueueSync(validConfig(includeAudio = false)))
+        assertFalse(
+            AimRecorderHandshakePolicy.shouldEnqueueSync(
+                validConfig(includeAudio = true).copy(
+                    enabledAudioSources = setOf(AudioSourceRegistry.ID_TALKER_ACR)
+                )
+            )
+        )
+        assertTrue(
+            AimRecorderHandshakePolicy.shouldEnqueueSync(
+                validConfig(includeAudio = true).copy(
+                    enabledAudioSources = setOf(AudioSourceRegistry.ID_AIM_RECORDER)
+                )
+            )
+        )
         assertFalse(
             AimRecorderHandshakePolicy.shouldEnqueueSync(
                 validConfig(includeAudio = true).copy(deviceId = "")

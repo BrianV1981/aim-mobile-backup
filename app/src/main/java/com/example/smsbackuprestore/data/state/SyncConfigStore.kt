@@ -2,6 +2,7 @@ package com.example.smsbackuprestore.data.state
 
 import android.content.Context
 import com.example.smsbackuprestore.data.auth.OAuthTokenStore
+import com.example.smsbackuprestore.data.extraction.AudioSourceRegistry
 import com.example.smsbackuprestore.data.model.DeltaSyncConfig
 import com.example.smsbackuprestore.data.model.SyncDestinationType
 import java.io.File
@@ -42,6 +43,11 @@ class SyncConfigStore(private val context: Context) {
             deviceId = prefs.getString(KEY_DEVICE_ID, "") ?: "",
             includeMmsMedia = prefs.getBoolean(KEY_INCLUDE_MMS_MEDIA, true),
             includeTalkerAudio = prefs.getBoolean(KEY_INCLUDE_TALKER_AUDIO, true),
+            enabledAudioSources = if (prefs.contains(KEY_ENABLED_AUDIO_SOURCES)) {
+                AudioSourceRegistry.decodeEnabledIdsCsv(prefs.getString(KEY_ENABLED_AUDIO_SOURCES, ""))
+            } else {
+                AudioSourceRegistry.DEFAULT_ENABLED_IDS
+            },
             talkerSafTreeUri = prefs.getString(KEY_TALKER_SAF_URI, null)?.takeIf { it.isNotBlank() },
             telemetryBaselineCutoffDate = prefs.getString(KEY_TELEMETRY_CUTOFF_DATE, "") ?: "",
             audioBaselineCutoffDate = prefs.getString(KEY_AUDIO_CUTOFF_DATE, "") ?: "",
@@ -106,6 +112,7 @@ class SyncConfigStore(private val context: Context) {
             .putString(KEY_DEVICE_ID, config.deviceId.trim())
             .putBoolean(KEY_INCLUDE_MMS_MEDIA, config.includeMmsMedia)
             .putBoolean(KEY_INCLUDE_TALKER_AUDIO, config.includeTalkerAudio)
+            .putString(KEY_ENABLED_AUDIO_SOURCES, AudioSourceRegistry.encodeEnabledIdsCsv(config.enabledAudioSources))
             .putString(KEY_TALKER_SAF_URI, config.talkerSafTreeUri ?: "")
             .putString(KEY_TELEMETRY_CUTOFF_DATE, config.telemetryBaselineCutoffDate.trim())
             .putString(KEY_AUDIO_CUTOFF_DATE, config.audioBaselineCutoffDate.trim())
@@ -165,6 +172,7 @@ class SyncConfigStore(private val context: Context) {
         private const val KEY_DEVICE_ID = "aim_device_id"
         private const val KEY_INCLUDE_MMS_MEDIA = "include_mms_media"
         private const val KEY_INCLUDE_TALKER_AUDIO = "include_talker_audio"
+        private const val KEY_ENABLED_AUDIO_SOURCES = "enabled_audio_sources"
         private const val KEY_TALKER_SAF_URI = "talker_saf_tree_uri"
         private const val KEY_TELEMETRY_CUTOFF_DATE = "telemetry_baseline_cutoff_date"
         private const val KEY_AUDIO_CUTOFF_DATE = "audio_baseline_cutoff_date"

@@ -1,5 +1,6 @@
 package com.example.smsbackuprestore.data.model
 
+import com.example.smsbackuprestore.data.extraction.AudioSourceRegistry
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -48,6 +49,7 @@ data class DeltaSyncConfig(
     val deviceId: String = "",
     val includeMmsMedia: Boolean = true,
     val includeTalkerAudio: Boolean = true,
+    val enabledAudioSources: Set<String> = AudioSourceRegistry.DEFAULT_ENABLED_IDS,
     val talkerSafTreeUri: String? = null,
     val telemetryBaselineCutoffDate: String = "",
     val audioBaselineCutoffDate: String = "",

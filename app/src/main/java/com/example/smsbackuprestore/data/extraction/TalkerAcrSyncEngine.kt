@@ -47,11 +47,37 @@ class TalkerAcrSyncEngine(private val context: Context) {
         }
     }
 
-    fun getDefaultTalkerDirs(): List<File> {
-        return resolveDefaultTalkerDirs(Environment.getExternalStorageDirectory())
+    fun getDefaultTalkerDirs(
+        enabledAudioSources: Set<String> = AudioSourceRegistry.DEFAULT_ENABLED_IDS
+    ): List<File> {
+        return AudioSourceRegistry.resolveDirsForEnabledSources(
+            Environment.getExternalStorageDirectory(),
+            enabledAudioSources
+        )
     }
 
-    fun inspectStorageStatus(safTreeUriString: String?): TalkerStorageStatus {
+    fun inspectAudioSources(enabledAudioSources: Set<String>): List<AudioSourceInspection> {
+        val normalized = AudioSourceRegistry.normalizeEnabledIds(enabledAudioSources)
+        if (!hasAllFilesAccess()) {
+            return AudioSourceRegistry.ALL_PROFILES.map { profile ->
+                AudioSourceInspection(
+                    profile = profile,
+                    detectedDirs = emptyList(),
+                    audioFileCount = 0,
+                    isEnabled = profile.id in normalized
+                )
+            }
+        }
+        return AudioSourceRegistry.inspectAllSources(
+            Environment.getExternalStorageDirectory(),
+            normalized
+        )
+    }
+
+    fun inspectStorageStatus(
+        safTreeUriString: String?,
+        enabledAudioSources: Set<String> = AudioSourceRegistry.DEFAULT_ENABLED_IDS
+    ): TalkerStorageStatus {
         if (!safTreeUriString.isNullOrBlank()) {
             val uri = Uri.parse(safTreeUriString)
             val persisted = context.contentResolver.persistedUriPermissions.any {
@@ -66,10 +92,16 @@ class TalkerAcrSyncEngine(private val context: Context) {
 
         if (hasAllFilesAccess()) {
             val storageRoot = Environment.getExternalStorageDirectory()
-            val existingDirs = resolveDefaultTalkerDirs(storageRoot)
+            val normalized = AudioSourceRegistry.normalizeEnabledIds(enabledAudioSources)
+            val existingDirs = AudioSourceRegistry.resolveDirsForEnabledSources(storageRoot, normalized)
+            val label = when {
+                normalized.isEmpty() -> "No recorders enabled in Streams settings"
+                existingDirs.isNotEmpty() -> AudioSourceRegistry.formatActiveSourcesLabel(normalized, hasSafOverride = false)
+                else -> "Waiting for recordings in enabled sources"
+            }
             return TalkerStorageStatus(
                 mode = TalkerStorageMode.ALL_FILES_FAST_PATH,
-                resolvedPathLabel = formatResolvedPathLabel(storageRoot, existingDirs),
+                resolvedPathLabel = label,
                 isAccessible = existingDirs.isNotEmpty()
             )
         }
@@ -81,11 +113,14 @@ class TalkerAcrSyncEngine(private val context: Context) {
         )
     }
 
-    fun discoverAudioFiles(safTreeUriString: String?): List<DiscoveredAudioFile> {
+    fun discoverAudioFiles(
+        safTreeUriString: String?,
+        enabledAudioSources: Set<String> = AudioSourceRegistry.DEFAULT_ENABLED_IDS
+    ): List<DiscoveredAudioFile> {
         return if (!safTreeUriString.isNullOrBlank()) {
             discoverViaSafDocumentsContract(Uri.parse(safTreeUriString))
         } else if (hasAllFilesAccess()) {
-            discoverAcrossNativeDirs(getDefaultTalkerDirs())
+            discoverAcrossNativeDirs(getDefaultTalkerDirs(enabledAudioSources))
         } else {
             emptyList()
         }
@@ -109,7 +144,7 @@ class TalkerAcrSyncEngine(private val context: Context) {
             return emptyPlan to emptyList()
         }
 
-        val discovered = discoverAudioFiles(config.talkerSafTreeUri)
+        val discovered = discoverAudioFiles(config.talkerSafTreeUri, config.enabledAudioSources)
         val plan = TalkerAcrDiffPlanner.planNextBatch(
             discoveredFiles = discovered,
             syncedManifest = syncedManifest,

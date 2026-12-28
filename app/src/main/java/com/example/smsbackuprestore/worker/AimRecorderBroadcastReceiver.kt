@@ -3,6 +3,7 @@ package com.example.smsbackuprestore.worker
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.example.smsbackuprestore.data.extraction.AudioSourceRegistry
 import com.example.smsbackuprestore.data.model.DeltaSyncConfig
 import com.example.smsbackuprestore.data.state.DiagnosticLog
 import com.example.smsbackuprestore.data.state.SyncConfigStore
@@ -32,7 +33,9 @@ object AimRecorderHandshakePolicy {
     }
 
     fun shouldEnqueueSync(config: DeltaSyncConfig): Boolean {
-        return config.isReadyForSync && config.includeTalkerAudio
+        val aimRecorderActive = AudioSourceRegistry.ID_AIM_RECORDER in config.enabledAudioSources ||
+            !config.talkerSafTreeUri.isNullOrBlank()
+        return config.isReadyForSync && config.includeTalkerAudio && aimRecorderActive
     }
 
     fun formatDiagnosticSummary(event: RecordingFinalizedEvent): String {
