@@ -1,6 +1,6 @@
-# Sovereign Roadmap, Emerald Matrix UI v2 & Empirical Verification (`v0.1.0 → v0.2.1`)
+# Sovereign Roadmap, Emerald Matrix UI & Empirical Verification (`v0.1.0 → v0.5.8`)
 
-> **Updated:** 2026-12-26 (Session `566f27cc`)
+> **Updated:** 2026-12-28 (Session `0b42fcf7`)
 
 ---
 
@@ -47,4 +47,21 @@ Operator Brian locked in the following strategic direction — **no feature slap
    - **Issue #3 (`v0.4.0`, `46b678e` — Pluggable Destinations Core):** `SyncDestination` interface + `SyncDestinationFactory`, `AimHttpDestination` (4s LAN connect timeout → automatic Tailscale/Cloudflare failover + `CF-Access-Client-Id`/`Secret` headers), pure-OkHttp `WebDavDestination` (`OPTIONS`/`PROPFIND` + `MKCOL` + `PUT`), and pure-OkHttp `S3CompatibleDestination` + `AwsSigV4Signer` (`AWS4-HMAC-SHA256` with exact `x-amz-content-sha256`).
    - **Issue #4 (`v0.5.0`, `6e328f6` — Pure-REST Cloud PKCE Connectors + Optional Encryption):** Zero-Play-Services RFC 7636 OAuth 2.0 PKCE engine (`OAuthPkceEngine`, `OAuthTokenStore`, `OAuthCallbackHandler`, deep link `com.aim.mobilebackup://oauth2redirect`), pure-OkHttp `GoogleDriveDestination` (Drive v3 resumable), `DropboxDestination` (v2 single + chunked `upload_session`), `OneDriveDestination` (Graph AppFolder `createUploadSession`), and optional streaming `BundleEncryptor` (`AIMENC1`, PBKDF2-HMAC-SHA256 210k + AES-256-GCM `.zip.aimenc`).
 
-See also: [architecture_and_origin.md](architecture_and_origin.md), [aim_calendar_wire_contract_v1.md](aim_calendar_wire_contract_v1.md), and [android_storage_and_os_constraints.md](android_storage_and_os_constraints.md).
+---
+
+## 4. Universal Audio Source Hub, Brand Unification, Tactile Matrix UI & CI (`v0.5.4 → v0.5.8`)
+
+All completed, promoted, and live-verified on Brian's S23 (`dev-phone`) with `61/61` pure-JVM unit tests passing (`0` Kotlin warnings) and GitHub Actions CI green:
+
+- **Issue #10 (`v0.5.4`, `9e34b6c` — A.I.M. Recorder Integration):** Added `Documents/AIMRecorder/All` discovery, byte-for-byte Schema v2 `.props/<stem>.json` sidecar preservation, and exported `AimRecorderBroadcastReceiver` (`com.aim.recorder.ACTION_RECORDING_FINALIZED` → 3s-debounced `WorkManager` `aim_delta_sync_recorder_handshake`). Verified `aim-calendar/core/ingest_receiver.py:341` unpacks `audio/TalkerACR/All` verbatim (`shutil.copy2`), so kept `ZIP_AUDIO_PREFIX = "audio/TalkerACR/All"` for zero-downtime Delta ZIP v1 compatibility (noting `aim-calendar`'s `batch_diarize.py`/`batch_ingest.py` still filter `.amr` only for future follow-up). Live-verified on `dev-phone`: `delta_dev-phone_20261228T174857Z.zip` (`1.31 MB`) captured all 4 `.m4a` + v2 `.props` files alongside TalkerACR `.amr` recordings, and a live handshake broadcast confirmed 0-byte deduplication.
+- **Issue #11 (`v0.5.5`, `a000674` — Universal Audio Source Hub):** Replaced the hardcoded TalkerACR scanner with pure-JVM `AudioSourceRegistry` supporting **A.I.M. Recorder**, **Talker ACR**, **Cube ACR**, **Samsung Call Recorder**, **ACR Phone (NLL)**, **Stock / Voice Recorder**, and **Custom SAF** with per-recorder ON/OFF toggles, live file-count detection rows, collapsed `"More Supported Recorders"` drawer, dynamic Dashboard Stream 4 title (`A.I.M. RECORDER`, `TALKER ACR`, `2 RECORDERS`), and `aim_recorder`-gated broadcast handshake. Seamless migration via shared `synced_audio_manifest.json`.
+- **Issue #12 (`v0.5.6`, `13151c3` — A.I.M. Brand Adaptive Icon):** Replaced inherited legacy `Ad-Free` bitmaps with a cohesive A.I.M. Emerald Matrix adaptive icon (`mipmap-anydpi-v26/ic_launcher*.xml`, Obsidian `#050505` matrix grid + `#00FFA3` Sovereign Vault Shield & delta arrow + `#00B8FF` flanking stream bars matching `A.I.M. Recorder`, plus monochrome & all `mipmap-*` WebP densities).
+- **Issue #13 (`v0.5.7`, `abc7ac5` — `aim-grammar` 6-Theme & Brand Unification):** Ported all **6 canonical `aim-grammar` color schemes** (`Emerald Matrix`, `Pure OLED Black`, `Daylight Crisp`, `Classic AIM Navy`, `Cyber Amethyst`, `Tactical Amber`), exact `AimMatrixScramble.kt` (`01ABCDEF/>_#$%&*+=?AIM`, `22ms` tick, `0.62f` step), `"Own your stack. Don't rent a seat."` Sovereign Hero Banner (`AimSovereignHeroCard`), and golden `#FBBF24` **Buy Me a Coffee** (`buymeacoffee.com/brianv1981`) + `[ GITHUB ]` + `[ ECOSYSTEM ]` support card (`AimCoffeeSupportCard`). Synced via A-Mail (`thr_ce104e4ca090`) to `aim-recorder` (`v0.3.1` @ `d27723f`).
+- **Issue #14 (`1299d0f` — GitHub Actions CI for `aim-ecosystem#5`):** Added `.github/workflows/ci.yml` (JDK 17, Gradle 9.1.0 cache, `./gradlew testDebugUnitTest assembleDebug`) + `gradlew` `100755` bit; verified green on `main` (Run `52357190776`, `4m10s`) and closed loop with `aim-joshua` (`thr_4b9887593ab6`).
+- **Issue #15 (`v0.5.8`, `6632236` — Press-Any-Button Matrix Scramble & No-Wrap Controls):** Adopted `aim-recorder`'s tactile Matrix UI overhaul (`thr_d594b315b367`): `BUTTON_STEP = 1.05f`, root `LocalMatrixScramblePulse` + `LocalMatrixScrambleTick` in `MainActivity.kt`, reusable `AimMatrixButton`, `AimMatrixOutlinedButton`, and `AimMatrixChip` (`softWrap = false`, `maxLines = 1`, explicit `PaddingValues`) wired across every screen so every button/chip/tab/switch/swatch scrambles on press and ripples the TopAppBar wordmark in sync.
+- **Production Cutover (`prod-primary`) & Ecosystem Consolidation:**
+  - Primary production Galaxy S23 (`prod-primary`) cleared `36.80 GB` of legacy `com.riteshsahu.SMSBackupRestore` bloat, installed `aim-mobile-backup`, and is actively shipping isolated production deltas into `~/aim-calendar/conversations/delta_inbox/prod-primary/`.
+  - Cross-linked consolidation roadmap: `BrianV1981/aim-mobile-backup#9` (`v0.6.0` Sovereign Restore Engine) ↔ `BrianV1981/Ad-Free-SMS-Backup-Restore#25` (retire legacy repo once Restore lands).
+  - Scaffolded sibling workspaces `../aim-recorder` (`AAC-LC .m4a @ 48 kbps`, now live & unified on `dev-phone`) and `../aim-vault` (harness-agnostic Zero-Trust Agentic Secret Broker).
+
+See also: [architecture_and_origin.md](architecture_and_origin.md), [aim_calendar_wire_contract_v1.md](aim_calendar_wire_contract_v1.md), [android_storage_and_os_constraints.md](android_storage_and_os_constraints.md), and [device_onboarding_sop.md](device_onboarding_sop.md).
