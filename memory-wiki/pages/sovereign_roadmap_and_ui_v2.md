@@ -1,6 +1,6 @@
-# Sovereign Roadmap, Emerald Matrix UI & Empirical Verification (`v0.1.0 → v0.7.1`)
+# Sovereign Roadmap, Emerald Matrix UI & Empirical Verification (`v0.1.0 → v0.7.2`)
 
-> **Updated:** 2026-12-28 (Session `088e159f`)
+> **Updated:** 2026-12-28 (Session `565638c0`)
 
 ---
 
@@ -79,5 +79,20 @@ All completed, promoted, and live-verified on Brian's S23 (`dev-phone`) with `61
 - **Issue #17 (`v0.7.0`, `a1d659a`, `68/68` unit tests green across 19 suites, `0` warnings):** Upgraded Sovereign Restore to **Server & Cloud-First Chronological Multi-Bundle Pull** across all 6 `SyncDestination`s (`AimHttpDestination` LAN→Remote failover, `WebDavDestination`, `S3CompatibleDestination`, `GoogleDriveDestination`, `DropboxDestination`, `OneDriveDestination`) + `RemoteRestoreCoordinator` (streams oldest→newest 1 bundle at a time, verifies SHA-256, deletes temp file immediately, deduplicates across overlapping deltas, keeps Offline Local File as secondary fallback). Coordinated Wire Contract v1.1 (`GET /api/v1/bundles?device_id=<slug>` & `GET /api/v1/bundles/<device_id>/<file_name>`) with `aim-calendar` via A-Mail (`thr_b416c8fc9e55`, landed at `8571d57` and live on `:8765`). Sideloaded `v0.7.0` (`versionCode=22`) onto `dev-phone`.
 - **Sibling Workspace `../aim-md` (`a1508dd`):** Scaffolded clean non-contributor J.O.S.H.U.A. OS (`v1.8.0`), Apache-2.0 `LICENSE` + `NOTICE`, `AGENTS.md`, `memory-wiki/` (including complete phased blueprint + `12,353`-plugin Obsidian demand matrix), `HANDOFF.md`, LanceDB (`83` fragments), and A-Mail (`aim-md`).
 - **Issue #18 (`v0.7.1`, `4c938d4`, CI Run `52427118409` green in `1m31s`, `68/68` unit tests green):** Relicensed `aim-mobile-backup` (alongside local workspaces `aim-md` `a1508dd` and `aim-vault` `e112fbb`) from MIT to **Apache License 2.0** + root `NOTICE` (explicit Section 6 trademark protections + Section 3 patent grant/retaliation; GitHub Licensee verified `apache-2.0`), updated in-app `SettingsScreen` badge, and sideloaded `v0.7.1` (`versionCode=23`) onto `dev-phone`. Also fixed `BrianV1981/aim-google` MIT dual copyright + upstream `steipete/gogcli` credit on `origin/main` (`4776905`).
+
+---
+
+## 6. End-to-End `aim-audit`, Keystore Secret-at-Rest Wrapping & `v0.7.2` Automated Releases (`#19–#21` Closed)
+
+Executed a full baseline + delta `aim-audit` (`artifacts/AUDIT_AIM_MOBILE_BACKUP.md`) and resolved all 7 findings (`AMB-001` through `AMB-007`) across three atomic GitOps issues:
+
+- **Issue #19 (`426f75c`, CI Run `52437504686` green — `AMB-005`, `AMB-006`):**
+  - Added zero-dependency Android Keystore 256-bit `AES/GCM/NoPadding` at-rest secret wrapping (`AtRestSecretCodec` + `AndroidKeystoreSecretCipher`, `aimks1:` envelope) across `SyncConfigStore` (`authToken`, `cfAccessClientSecret`, `webDavPassword`, `s3SecretAccessKey`, `encryptionPassphrase`) and `OAuthTokenStore` (`oauth_tokens.json` & `oauth_pending_pkce.json`) with transparent in-place upgrade migration (empirically verified live on `dev-phone` Galaxy S23: `KEYSTORE_MIGRATED=True`, zero manual token re-entry).
+  - Hardened `AimRecorderBroadcastReceiver` & `AimRecorderHandshakePolicy` with Android 14+ (`API 34+`) OS `BroadcastReceiver.sentFromPackage` verification (`com.aim.recorder`, `com.aim.mobilebackup`, `com.android.shell`) and a 10-second cooldown throttle without breaking sibling `aim-recorder v1.1.0`.
+- **Issue #21 (`d31c172`, CI Run `52437832991` green — `AMB-002`, `AMB-003`):**
+  - Pruned dead template seed files (`MainScreenTest.kt`, `MainScreenViewModel.kt`, `MainScreenViewModelTest.kt`, `DataRepository.kt`, unused `ContactsExtractionEngine.kt`, `ic_launcher-playstore.png`, unused `nav3Core` catalog entries), replaced `androidTest` with compiling `AimMobileBackupInstrumentedTest.kt`, and added `:app:compileDebugAndroidTestKotlin` to `.github/workflows/ci.yml`.
+  - Added single-source `AimBuildInfo` (`DiagnosticLogAndBuildInfoTest` enforces parity with `app/build.gradle.kts`) and fixed `DiagnosticLog.buildReport()` to emit dynamic `App Version` and active Universal Audio Source Hub summary while keeping all 5 secret fields redacted.
+- **Issue #20 (`v0.7.2`, `f9a64d5`, `73/73` unit tests green across `20` suites — `AMB-001`, `AMB-004`, `AMB-007`):**
+  - Rewrote public `README.md` (and fixed `AGENTS.md` §1b `Zip4j` claim to JDK `java.util.zip` + `javax.crypto` + `AndroidKeyStore`), updated `docs/USER_GUIDE.md` & `UserGuideScreen.kt` (removing deleted `v0.5.1` TopAppBar clock-icon reference and documenting Universal Audio Source Hub + Keystore secret wrapping), added F-Droid `dependenciesInfo` + `AIM_KEYSTORE_PATH` release signing to `app/build.gradle.kts`, added tag-triggered `.github/workflows/release.yml` (`.apk` + `SHA256SUMS.txt`), tagged `v0.7.2`, and sideloaded `aim-mobile-backup-v0.7.2-debug.apk` (`versionCode=24`) onto `dev-phone`.
 
 See also: [architecture_and_origin.md](architecture_and_origin.md), [aim_calendar_wire_contract_v1.md](aim_calendar_wire_contract_v1.md), [android_storage_and_os_constraints.md](android_storage_and_os_constraints.md), and [device_onboarding_sop.md](device_onboarding_sop.md).
