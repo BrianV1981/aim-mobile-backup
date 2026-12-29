@@ -15,7 +15,7 @@
 
 ## 1b. PROJECT IDENTITY: A.I.M. MOBILE BACKUP (`com.aim.mobilebackup`)
 - **Primary Goal:** Sovereign Android 14/15 background incremental delta shipper (`~5–30 MB/day`) feeding SMS, binary MMS media, Call Logs, and TalkerACR call recordings directly to a self-hosted `aim-calendar` receiver over Home Wi-Fi or Tailscale (`http://<host>:8765`).
-- **Tech Stack:** 100% Kotlin with Jetpack Compose (Material 3 / Material You), AndroidX `WorkManager`, `OkHttp`, and `Zip4j`. Strictly native Android—no cross-platform bridges.
+- **Tech Stack:** 100% Kotlin with Jetpack Compose (Material 3 / Material You), AndroidX `WorkManager`, `OkHttp`, JDK `java.util.zip` streaming, `javax.crypto` (`AES-256-GCM`), and `AndroidKeyStore`. Strictly native Android—no cross-platform bridges.
 - **Distribution & License:** Apache-2.0-licensed A.I.M. Ecosystem infrastructure (`LICENSE` + `NOTICE`), distributed via sideload / GitHub (never Google Play Store). Zero ads, zero tracking SDKs, zero Google Play Services / Drive OAuth dependency required.
 - **Hard Operational Invariants:**
   1. **Zero-Deletion Handset Policy:** Strictly read-only on the handset. Never delete or mutate SMS, MMS, call logs, or audio recordings on the device.

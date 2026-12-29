@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.smsbackuprestore.AimBuildInfo
 import com.example.smsbackuprestore.rcs.RcsRoleHelper
 import com.example.smsbackuprestore.ui.components.AimGlassCard
 import com.example.smsbackuprestore.ui.components.AimMatrixOutlinedButton
@@ -125,7 +126,8 @@ fun UserGuideScreen(
                     GuideBodyText(
                         "Every upload is tagged with X-AIM-Device-ID so multiple handsets stay isolated under conversations/delta_inbox/<device_id>/.\n\n" +
                             "• dev-phone: Use for testing so production Daily Notes and LanceDB tables are never touched.\n" +
-                            "• prod-primary: Use for your primary production phone once verified."
+                            "• prod-primary: Use for your primary production phone once verified.\n" +
+                            "• Keystore Secret Wrapping: Saved bearer tokens, cloud OAuth tokens, S3/WebDAV secrets, and passphrases are encrypted at rest via Android Keystore 256-bit AES-GCM."
                     )
                 }
 
@@ -184,25 +186,25 @@ fun UserGuideScreen(
                     )
                 }
 
-                AimSectionLabel("5 · TalkerACR Storage & Cutoff Dates")
+                AimSectionLabel("5 · Universal Audio Hub & Cutoff Dates")
                 AimGlassCard {
                     GuideBodyText(
-                        "• All Files Access: Fastest native path for /storage/emulated/0/TalkerACR/All (.amr recordings + .props JSON sidecars).\n" +
-                            "• SAF Folder: Scoped read-only alternative for custom directories.\n" +
+                        "• A.I.M. Recorder & Multi-Recorder Hub: Grant All Files Access to scan Documents/AIMRecorder/All (.m4a/.ogg/.flac + Schema v2.1 .props & bookmark photos + instant finalize broadcast), Talker ACR (Documents/TalkerACR/All & legacy TalkerACR/All), Cube ACR, Samsung Call, ACR Phone, or Voice Recorder.\n" +
+                            "• Custom SAF Folder: Scoped read-only alternative for custom directories.\n" +
                             "• Baseline Cutoff Dates (YYYY-MM-DD): Set Messages Cutoff or Audio Cutoff before your first sync to skip thousands of historical files already archived on aim-calendar."
                     )
                 }
 
-                AimSectionLabel("6 · Instant Sync, Schedule & Reliability")
+                AimSectionLabel("6 · Instant Sync, Schedule & Audit Ledger")
                 AimGlassCard {
                     GuideBodyText(
-                        "• Instant Auto-Upload: Enable 'Upload on New Call or Text' in Schedule to arm Android's native ContentUriTrigger watcher. A 30s debounce lets TalkerACR finish saving .amr/.props audio and bundles rapid texts together.\n" +
+                        "• Instant Auto-Upload: Enable 'Upload on New Call or Text' in Schedule to arm Android's native ContentUriTrigger watcher (30s default settle debounce) alongside A.I.M. Recorder's instant finalize broadcast.\n" +
                             "• Custom Schedule: Pick a preset (15m–24h) or tap Custom to enter any interval (>= 15 min) plus an optional 24h HH:mm Preferred Start Time.\n" +
-                            "• Samsung One UI Deep Sleep: Tap 'Disable Battery Optimization' until the pill shows EXEMPT, and enable 'Failure Alert Notifications' (Android 13+) for silent-success alerts."
+                            "• Samsung One UI & History Ledger: Tap 'Disable Battery Optimization' until EXEMPT, enable 'Failure Alert Notifications', and inspect the last 200 runs via Dashboard -> History or Settings -> System."
                     )
                 }
 
-                AimSectionLabel("7 · Sovereign Restore Engine (v0.7.0)")
+                AimSectionLabel("7 · Sovereign Restore Engine (v${AimBuildInfo.VERSION_NAME})")
                 AimGlassCard {
                     GuideBodyText(
                         "• Server & Cloud Pull: Open Restore from the Dashboard or Settings -> System to list and replay chronological delta bundles straight from your A.I.M. Receiver, WebDAV, S3/R2, Google Drive, Dropbox, or OneDrive — streaming 1 bundle at a time and wiping temp files immediately.\n" +

@@ -7,8 +7,8 @@ import android.content.Context
  * DiagnosticLog clipboard reports, and unit-tested Gradle version parity.
  */
 object AimBuildInfo {
-    const val VERSION_NAME = "0.7.1"
-    const val VERSION_CODE = 23
+    const val VERSION_NAME = "0.7.2"
+    const val VERSION_CODE = 24
 
     fun resolveVersionName(context: Context): String {
         return try {

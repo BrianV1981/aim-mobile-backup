@@ -1,23 +1,23 @@
-# A.I.M. Mobile Backup — Sovereign User Guide (`v0.7.0`)
+# A.I.M. Mobile Backup — Sovereign User Guide (`v0.7.2`)
 
-**A.I.M. Mobile Backup** (`com.aim.mobilebackup`) is a 100% read-only, sideloaded Android 14/15 incremental delta shipper for [`aim-calendar`](https://github.com/BrianV1981/aim-calendar). It streams **SMS**, **raw binary MMS media**, **Call Logs**, and **TalkerACR call recordings** (`*.amr` + `.props/*.json`) in small verified ZIP bundles without Google Play Services, cloud OAuth bloat, or ever modifying or deleting handset data.
+**A.I.M. Mobile Backup** (`com.aim.mobilebackup`) is an Apache-2.0-licensed, sideloaded Android 14/15 4-stream incremental delta shipper and Server/Cloud Sovereign Restore Engine. It streams **SMS**, **raw binary MMS & unlocked 1-on-1 RCS media**, **Call Logs**, and **Call & Voice Audio** (`A.I.M. Recorder`, `Talker ACR`, `Cube ACR`, `Samsung Call`, `ACR Phone`, `Voice Recorder`, or `Custom SAF`) in small SHA-256-verified ZIP bundles without Google Play Services, cloud paywalls, or ever deleting handset data.
 
 ---
 
 ## 1. Quick Start & Device Isolation (`X-AIM-Device-ID`)
 
-Every upload carries an explicit `X-AIM-Device-ID` header so multiple phones never collide inside `aim-calendar/conversations/delta_inbox/<device_id>/`:
+Every upload carries an explicit `X-AIM-Device-ID` header so multiple phones never collide inside `aim-calendar/conversations/delta_inbox/<device_id>/` or cloud folders:
 
 - **Testing / Development:** Use `dev-phone` (cyan badge) so test pushes stay completely isolated from production Daily Notes and LanceDB tables.
 - **Production Handset:** Use `prod-primary` (emerald badge) once validated.
-- **Auth Token:** Enter your `aim-calendar` receiver M2M secret. Both `Authorization: Bearer <token>` and `Aim-Connect-Webhook-Secret: <token>` are transmitted over every request.
+- **Auth Token & Hardware Keystore Wrapping:** Enter your `aim-calendar` receiver M2M secret (transmitted as both `Authorization: Bearer <token>` and `Aim-Connect-Webhook-Secret: <token>`). All saved bearer tokens, cloud OAuth tokens, S3/WebDAV secrets, and encryption passphrases are automatically wrapped at rest using Android Keystore 256-bit `AES-GCM` (`aimks1:`).
 
 ---
 
-## 2. Transport Setup: Home LAN, Tailscale & Cloudflare Tunnel
+## 2. Transport Setup: Home LAN, Tailscale, Cloudflare, WebDAV, S3 & PKCE Clouds
 
 ### Option A — Home Wi-Fi LAN (`http://192.168.x.x:8765`)
-Fastest option for large initial catch-ups (1 GB+ MMS media or TalkerACR audio).
+Fastest option for large initial catch-ups (1 GB+ MMS media or call audio).
 - Set **Receiver Base URL** to your host LAN IP, e.g. `http://192.168.4.20:8765`.
 - **Windows 11 + WSL2 Mirrored Networking Note:** Windows Defender / Hyper-V Firewall blocks inbound LAN port `8765` by default until explicitly opened in an **elevated PowerShell** window:
   ```powershell
@@ -26,7 +26,7 @@ Fastest option for large initial catch-ups (1 GB+ MMS media or TalkerACR audio).
 
 ### Option B — Tailscale Mesh VPN (`http://100.x.y.z:8765`)
 Works transparently from anywhere over cellular or remote Wi-Fi with zero open router ports.
-- Set **Receiver Base URL** to your receiver's Tailscale IP (`http://100.x.y.z:8765`).
+- Set **Receiver Base URL** (or **Failover URL**) to your receiver's Tailscale IP (`http://100.x.y.z:8765`).
 - In **Settings → Schedule**, turn **OFF** *Require Unmetered Wi-Fi* if you want scheduled syncs to run over cellular Tailscale.
 
 ### Option C — Cloudflare Tunnel (`https://backup.yourdomain.com`), Failover & Access Zero Trust
@@ -70,36 +70,39 @@ adb shell appops set com.aim.mobilebackup READ_RESTRICTED_MESSAGES allow
 
 ---
 
-## 4. TalkerACR Call Recordings & Baseline Cutoffs
+## 4. Universal Audio Source Hub (`A.I.M. Recorder`, `Talker ACR` & Multi-Recorder Sync)
 
-- **All Files Access (Recommended Fast Path):** Grant **All Files** in **Settings → Streams** to scan `/storage/emulated/0/TalkerACR/All` (including `.amr` audio and `.props/*.json` metadata sidecars) at native speed.
-- **SAF Folder Fallback:** If you prefer Scoped Storage or store recordings in a custom directory, tap **SAF Folder** to grant read-only access to a single directory tree.
+- **All Files Access (Recommended Fast Path):** Grant **All Files** in **Settings → Streams** to auto-detect and scan enabled recorders at native speed:
+  - **A.I.M. Recorder (`com.aim.recorder`):** Scans `Documents/AIMRecorder/All` (`.m4a`, `.ogg`, `.flac`), preserves Schema v2 `.props/<stem>.json` sidecars and Schema v2.1 `.props/media/*.jpg` bookmark photos byte-for-byte, and receives instant `ACTION_RECORDING_FINALIZED` broadcasts (verified via OS sender package guard) as soon as a call or memo finishes.
+  - **Talker ACR:** Automatically detects both Android 14/15 `Documents/TalkerACR/All` and legacy `TalkerACR/All` (`.amr` + `.props/*.json`).
+  - **Additional Built-In Profiles:** Toggle **Cube ACR**, **Samsung Call Recorder**, **ACR Phone (NLL)**, or **Stock / Voice Recorder** individually; switching recorders never duplicates files thanks to `synced_audio_manifest.json`.
+- **Custom SAF Folder Fallback:** If you prefer Scoped Storage or store audio in a custom folder, tap **Custom SAF** to grant read-only access to a single directory tree.
 - **Baseline Cutoff Dates (`YYYY-MM-DD`):**
   - **Messages Cutoff:** Prevents re-uploading years of old SMS/MMS already archived elsewhere on first sync.
-  - **Audio Cutoff:** Critical when migrating a device with `15,000+` historical TalkerACR `.amr` recordings already diarized on `aim-calendar`. Set this to the day before your gap (e.g. `2026-11-09`) so only un-synced recordings ship.
+  - **Audio Cutoff:** Critical when migrating a device with `15,000+` historical `.amr` recordings already diarized on `aim-calendar`. Set this to the day before your gap (e.g. `2026-11-09`) so only un-synced recordings ship.
 
 ---
 
 ## 5. Instant Event-Driven Auto-Upload, Custom Schedule & Samsung Reliability
 
-- **Instant Auto-Upload (New Call / Text Trigger):** Enable **Upload on New Call or Text** in **Settings → Schedule**. Uses Android's OS-backed `WorkManager` `ContentUriTrigger` watching `Telephony.Sms`, `Telephony.Mms` (including unlocked RCS), and `CallLog.Calls` with a configurable debounce (`15s` / `30s` / `60s`, default `30s` so TalkerACR finishes writing `.amr` + `.props/*.json` and rapid texts coalesce into one ZIP). Automatically re-arms after every upload and survives reboots.
+- **Instant Auto-Upload (New Call / Text / Recording Trigger):** Enable **Upload on New Call or Text** in **Settings → Schedule**. Uses Android's OS-backed `WorkManager` `ContentUriTrigger` watching `Telephony.Sms`, `Telephony.Mms` (including unlocked RCS), and `CallLog.Calls` with a configurable debounce (`15s` / `30s` / `60s`, default `30s` so call recorders finish writing audio/sidecars and rapid texts coalesce into one ZIP), paired with `A.I.M. Recorder`'s instant finalization handshake.
 - **Custom Schedule:** Pick any preset (`15m`, `1h`, `3h`, `6h`, `24h`) or select **Custom** for any arbitrary interval (`>= 15 min` up to `7 days`), plus an optional 24-hour **Preferred Start Time (`HH:mm`)** to align WorkManager's initial run to a specific local clock time (e.g., `22:30`).
 - **Samsung One UI Deep Sleep & Failure Alerts:**
   1. Open **Settings → Schedule → Background Reliability Guardrails**.
   2. Tap **Disable Battery Optimization** (1-tap system prompt) until the badge reads **`EXEMPT`**.
-  3. On Android 13+, tap **Enable Failure Alerts** (`POST_NOTIFICATIONS`) so A.I.M. Mobile Backup notifies you **only when a background sync fails** (e.g. receiver offline, `HTTP 401`, `HTTP 413`, or `HTTP 500`). Alerts automatically clear on the next successful sync.
+  3. On Android 13+, tap **Enable Failure Alert Notifications** (`POST_NOTIFICATIONS`) so A.I.M. Mobile Backup notifies you **only when a background sync fails** (e.g. receiver offline, `HTTP 401`, `HTTP 413`, or `HTTP 500`). Alerts automatically clear on the next successful sync.
 
 ---
 
 ## 6. Two-Phase SHA-256 ACK & Sync History Ledger
 
-- **Zero-Deletion Handset Policy:** Handset SMS, MMS, Call Logs, and TalkerACR files are never edited or deleted. Temporary staging ZIPs inside `cacheDir/aim_delta_staging/` are deleted immediately after every upload attempt.
+- **Zero-Deletion Handset Policy:** Handset SMS, MMS, Call Logs, and audio recordings are never edited or deleted. Temporary staging ZIPs inside `cacheDir/aim_delta_staging/` are deleted immediately after every upload attempt.
 - **Zero-Byte Idle Steady-State:** When no items are newer than committed watermarks, `0` bytes are transmitted and `0` files are created on the receiver.
-- **Audit Trail:** Open **Sync History** (clock icon in the Dashboard top bar or **Settings → System**) to inspect the last 200 manual and scheduled runs, including exact byte counts, duration, 4-stream deltas, verified `SHA-256` prefixes, and full error diagnostics.
+- **Audit Trail:** Open **Sync History** from the Dashboard **History** button or **Settings → System → Sync History Ledger** to inspect the last 200 manual, instant, and scheduled runs, including exact byte counts, duration, 4-stream deltas, verified `SHA-256` prefixes, and full error diagnostics.
 
 ---
 
-## 7. Sovereign Restore Engine (`v0.7.0` — Server & Cloud Pull)
+## 7. Sovereign Restore Engine (`v0.7.2` — Server & Cloud Pull)
 
 A.I.M. Mobile Backup includes a built-in, zero-deletion **Sovereign Restore Engine** (accessible from the Dashboard **Restore** button or **Settings → System → Sovereign Restore Engine**):
 
