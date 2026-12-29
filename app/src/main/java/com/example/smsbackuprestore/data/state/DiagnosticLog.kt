@@ -1,5 +1,7 @@
 package com.example.smsbackuprestore.data.state
 
+import com.example.smsbackuprestore.AimBuildInfo
+import com.example.smsbackuprestore.data.extraction.AudioSourceRegistry
 import com.example.smsbackuprestore.data.model.DeltaSyncConfig
 import com.example.smsbackuprestore.data.model.SyncWatermarks
 import java.io.File
@@ -61,11 +63,16 @@ object DiagnosticLog {
     fun buildReport(
         config: DeltaSyncConfig,
         watermarks: SyncWatermarks,
-        storageSummary: String
+        storageSummary: String,
+        appVersion: String = AimBuildInfo.VERSION_NAME
     ): String {
+        val activeRecorders = AudioSourceRegistry.formatActiveSourcesLabel(
+            enabledIds = config.enabledAudioSources,
+            hasSafOverride = !config.talkerSafTreeUri.isNullOrBlank()
+        )
         val sb = StringBuilder()
         sb.appendLine("=== A.I.M. Mobile Backup Diagnostic Report ===")
-        sb.appendLine("App Version: 0.5.3")
+        sb.appendLine("App Version: $appVersion")
         sb.appendLine("Destination Type: ${config.destinationType}")
         sb.appendLine("Active Endpoint: ${config.activeEndpointDisplay().ifBlank { "<empty>" }}")
         sb.appendLine("Failover URL Configured: ${config.secondaryServerUrl.isNotBlank()}")
@@ -81,7 +88,7 @@ object DiagnosticLog {
         sb.appendLine("Token Present: ${config.authToken.isNotBlank()} (length=${config.authToken.length}, hasWhitespace=${config.authToken.any { it.isWhitespace() }})")
         sb.appendLine("Include MMS Media: ${config.includeMmsMedia} (cap=${config.maxMmsMediaBatchBytes / (1024 * 1024)} MB)")
         sb.appendLine("Telemetry Cutoff Date: ${config.telemetryBaselineCutoffDate.ifBlank { "<none>" }}")
-        sb.appendLine("Include TalkerACR Audio: ${config.includeTalkerAudio}")
+        sb.appendLine("Include Call & Voice Audio: ${config.includeTalkerAudio} (sources=$activeRecorders)")
         sb.appendLine("Audio Storage: $storageSummary")
         sb.appendLine("Audio Cutoff Date: ${config.audioBaselineCutoffDate.ifBlank { "<none>" }}")
         sb.appendLine("Watermarks: sms=${watermarks.lastSmsTsMs}, mmsSec=${watermarks.lastMmsTsSec}, calls=${watermarks.lastCallTsMs}")

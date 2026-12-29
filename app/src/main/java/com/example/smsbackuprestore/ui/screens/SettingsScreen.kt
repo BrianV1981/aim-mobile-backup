@@ -2064,7 +2064,8 @@ fun SettingsScreen(
                                         val report = DiagnosticLog.buildReport(
                                             config = config,
                                             watermarks = watermarkStore.readWatermarks(),
-                                            storageSummary = "${storageStatus.mode} (${storageStatus.resolvedPathLabel})"
+                                            storageSummary = "${storageStatus.mode} (${storageStatus.resolvedPathLabel})",
+                                            appVersion = com.example.smsbackuprestore.AimBuildInfo.resolveVersionName(context)
                                         )
                                         copyToClipboard(
                                             "AIM Mobile Backup Diagnostics",
@@ -2091,7 +2092,7 @@ fun SettingsScreen(
                             // 4. Sovereign Open-Source & Buy Me a Coffee Support Card
                             AimSectionLabel("Support Open Source")
                             AimCoffeeSupportCard(
-                                appTitleAndVersion = "A.I.M. MOBILE BACKUP v0.7.1 · APACHE-2.0 LICENSE",
+                                appTitleAndVersion = "A.I.M. MOBILE BACKUP v${com.example.smsbackuprestore.AimBuildInfo.VERSION_NAME} · APACHE-2.0 LICENSE",
                                 description = "Proudly 100% ad-free and open-source. If this tool helps you own your mobile data, consider buying me a coffee to keep the A.I.M. stack humming.",
                                 onOpenCoffee = { openExternalUrl("https://buymeacoffee.com/brianv1981") },
                                 onOpenGithub = { openExternalUrl("https://github.com/BrianV1981/aim-mobile-backup") },

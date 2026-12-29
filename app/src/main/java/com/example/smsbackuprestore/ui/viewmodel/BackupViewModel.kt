@@ -9,7 +9,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.smsbackuprestore.data.archiver.DeltaBundleBuilder
 import com.example.smsbackuprestore.data.extraction.CallLogExtractionEngine
-import com.example.smsbackuprestore.data.extraction.ContactsExtractionEngine
 import com.example.smsbackuprestore.data.extraction.ExtractionRepository
 import com.example.smsbackuprestore.data.extraction.MmsExtractionEngine
 import com.example.smsbackuprestore.data.extraction.SmsExtractionEngine
@@ -92,8 +91,7 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
     private val extractionRepository = ExtractionRepository(
         SmsExtractionEngine(contentResolver),
         MmsExtractionEngine(contentResolver),
-        CallLogExtractionEngine(contentResolver),
-        ContactsExtractionEngine(contentResolver)
+        CallLogExtractionEngine(contentResolver)
     )
     private val coordinator = DeltaSyncCoordinator(
         watermarkStore = watermarkStore,

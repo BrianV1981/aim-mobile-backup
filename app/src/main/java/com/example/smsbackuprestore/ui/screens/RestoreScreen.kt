@@ -73,6 +73,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.smsbackuprestore.AimBuildInfo
 import com.example.smsbackuprestore.rcs.RcsRoleHelper
 import com.example.smsbackuprestore.ui.components.AimGlassCard
 import com.example.smsbackuprestore.ui.components.AimInfoBubble
@@ -239,7 +240,7 @@ fun RestoreScreen(
                                 stepIncrement = AimMatrixScramble.BUTTON_STEP
                             )
                             Text(
-                                text = "SERVER & CLOUD PULL · DUPLICATE-SAFE · v0.7.1",
+                                text = "SERVER & CLOUD PULL · DUPLICATE-SAFE · v${AimBuildInfo.VERSION_NAME}",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
                                 color = tokens.accent,

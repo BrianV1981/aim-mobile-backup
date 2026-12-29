@@ -8,8 +8,7 @@ import kotlinx.coroutines.flow.Flow
 class ExtractionRepository(
     private val smsEngine: SmsExtractionEngine,
     private val mmsEngine: MmsExtractionEngine,
-    private val callLogEngine: CallLogExtractionEngine,
-    private val contactsEngine: ContactsExtractionEngine
+    private val callLogEngine: CallLogExtractionEngine
 ) {
     fun extractSmsDelta(sinceTimestampMs: Long = 0L): Flow<SmsMessage> =
         smsEngine.extractSms(sinceTimestampMs)
@@ -25,6 +24,4 @@ class ExtractionRepository(
     fun getMmsCount(sinceTimestampSec: Long = 0L): Int = mmsEngine.getCount(sinceTimestampSec)
 
     fun getCallLogCount(sinceTimestampMs: Long = 0L): Int = callLogEngine.getCount(sinceTimestampMs)
-
-    fun getTotalContactsCount(): Int = contactsEngine.getCount()
 }

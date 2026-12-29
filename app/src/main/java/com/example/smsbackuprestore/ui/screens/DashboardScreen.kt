@@ -70,6 +70,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.smsbackuprestore.AimBuildInfo
 import com.example.smsbackuprestore.data.extraction.AudioSourceRegistry
 import com.example.smsbackuprestore.data.extraction.TalkerStorageMode
 import com.example.smsbackuprestore.data.model.SyncDestinationType
@@ -197,7 +198,7 @@ fun DashboardScreen(
                                 stepIncrement = AimMatrixScramble.BUTTON_STEP
                             )
                             Text(
-                                text = "4-STREAM DELTA SHIPPER · v0.7.1",
+                                text = "4-STREAM DELTA SHIPPER · v${AimBuildInfo.VERSION_NAME}",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
                                 letterSpacing = 0.7.sp,

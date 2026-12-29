@@ -38,8 +38,8 @@ jobs:
       - name: Ensure Gradle wrapper is executable
         run: chmod +x ./gradlew
 
-      - name: Run Debug Unit Tests & Assemble Debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon --stacktrace --console=plain
+      - name: Run Debug Unit Tests, AndroidTest Compile Check & Assemble Debug APK
+        run: ./gradlew testDebugUnitTest :app:compileDebugAndroidTestKotlin assembleDebug --no-daemon --stacktrace --console=plain
 
       - name: Upload JUnit Test Reports (on failure)
         if: failure()

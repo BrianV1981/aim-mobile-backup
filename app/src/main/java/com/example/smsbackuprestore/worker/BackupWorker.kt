@@ -10,7 +10,6 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.smsbackuprestore.data.archiver.DeltaBundleBuilder
 import com.example.smsbackuprestore.data.extraction.CallLogExtractionEngine
-import com.example.smsbackuprestore.data.extraction.ContactsExtractionEngine
 import com.example.smsbackuprestore.data.extraction.ExtractionRepository
 import com.example.smsbackuprestore.data.extraction.MmsExtractionEngine
 import com.example.smsbackuprestore.data.extraction.SmsExtractionEngine
@@ -57,8 +56,7 @@ class BackupWorker(
         val extractionRepository = ExtractionRepository(
             SmsExtractionEngine(contentResolver),
             MmsExtractionEngine(contentResolver),
-            CallLogExtractionEngine(contentResolver),
-            ContactsExtractionEngine(contentResolver)
+            CallLogExtractionEngine(contentResolver)
         )
         val talkerEngine = TalkerAcrSyncEngine(appContext)
         val coordinator = DeltaSyncCoordinator(
