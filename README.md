@@ -1,6 +1,6 @@
 # A.I.M. Mobile Backup (`aim-mobile-backup`)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-emerald.svg)](LICENSE)
 
 **Sovereign Android 14/15 Incremental Delta Shipper for the A.I.M. Ecosystem (`aim-calendar`).**
 
@@ -24,7 +24,7 @@ All heavy multimodal processing (Whisper `large-v3`, `pyannote.audio` diarizatio
 - **Zero-Deletion Handset Policy:** Strictly read-only against phone `ContentProvider`s and audio folders. Never deletes or mutates SMS, MMS, call logs, or call recordings on the device.
 - **Two-Phase SHA-256 Commit ACK:** Streams `delta_<device>_<timestamp>.zip` (`Content-Type: application/zip`) with `X-AIM-SHA256`, `X-AIM-Device-ID`, and `X-AIM-Bundle-ID` to `aim-calendar` (`POST /api/v1/delta` on port `8765`). Watermarks advance **only** after receiving `HTTP 200` with a matching `sha256` and `bundle_id` receipt.
 - **Device Isolation Guard:** Every payload carries `X-AIM-Device-ID` (e.g., `dev-phone` vs. production handset) so development test pushes never pollute production Daily Notes or LanceDB indices.
-- **Sideloaded / MIT Sovereign Distribution:** Distributed outside the Google Play Store under the MIT License—zero Google Play Services / Drive OAuth requirement, zero ads, zero telemetry.
+- **Sideloaded / Apache-2.0 Sovereign Distribution:** Distributed outside the Google Play Store under the Apache License 2.0 (with `NOTICE` attribution and Section 6 trademark protections)—zero Google Play Services / Drive OAuth requirement, zero ads, zero telemetry.
 
 ---
 

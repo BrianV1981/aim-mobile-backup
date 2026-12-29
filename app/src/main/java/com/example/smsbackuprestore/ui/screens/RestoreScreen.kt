@@ -239,7 +239,7 @@ fun RestoreScreen(
                                 stepIncrement = AimMatrixScramble.BUTTON_STEP
                             )
                             Text(
-                                text = "SERVER & CLOUD PULL · DUPLICATE-SAFE · v0.7.0",
+                                text = "SERVER & CLOUD PULL · DUPLICATE-SAFE · v0.7.1",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
                                 color = tokens.accent,
