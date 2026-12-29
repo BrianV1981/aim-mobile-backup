@@ -1,8 +1,8 @@
 # A.I.M. Mobile Backup (`aim-mobile-backup`) — Engineering Handoff
 
-> **Updated:** 2026-12-28T13:59:00-05:00
-> **Updated by:** Antigravity (`0b42fcf7-b3a2-4b3c-8d04-85066e54c83c`)
-> **Priority Mission:** Execute Issue #9 (`v0.6.0`: Sovereign Restore Engine to officially supersede `Ad-Free-SMS-Backup-Restore#25`) + Optional `v0.5.8` rollout to `prod-primary` & `aim-calendar` `.m4a` diarization coordination
+> **Updated:** 2026-12-28T20:54:00-05:00
+> **Updated by:** Antigravity (`088e159f-2d06-4329-9a4c-6ddeaf0f5795`)
+> **Priority Mission:** Cut over primary production S23 (`prod-primary`) to `aim-mobile-backup v0.7.1` + `aim-recorder v1.1.0` once Wireless Debugging is toggled ON + Optional Legacy Repo Archive (`Ad-Free-SMS-Backup-Restore#25`) & Automated GitHub Releases
 > **Operator:** Brian (`@BrianV1981`)
 
 ---
@@ -24,13 +24,16 @@
 | `0b42fcf7` | Shipped `v0.5.4 → v0.5.5` (Issues #10 `9e34b6c`, #11 `a000674`): integrated `aim-recorder` (`Documents/AIMRecorder/All` + byte-for-byte v2 `.props` + `AimRecorderBroadcastReceiver` for `ACTION_RECORDING_FINALIZED`, live-verified `delta_dev-phone_20261228T174857Z.zip`) and upgraded Stream 4 into the Universal Audio Source Hub (`AudioSourceRegistry`: A.I.M. Recorder, Talker ACR, Cube ACR, Samsung Call Recorder, ACR Phone, Stock/Voice Recorder, Custom SAF) with per-recorder toggles and live file counts | ✅ RESOLVED |
 | `0b42fcf7` | Shipped `v0.5.6 → v0.5.8` (Issues #12 `13151c3`, #13 `abc7ac5`, #14 `1299d0f`, #15 `6632236`, `61/61` unit tests green, `0` warnings): new A.I.M. Emerald Matrix adaptive icon + mipmaps, all 6 canonical `aim-grammar` themes (`emerald`/`oled`/`light`/`navy`/`cyber`/`amber`), Press-Any-Button Matrix Scramble (`AimMatrixScramble.kt`, `AimMatrixButton`/`OutlinedButton`/`Chip`, root `LocalMatrixScramblePulse`, strict no-wrap), `"Own your stack. Don't rent a seat."` hero + Buy Me a Coffee (`buymeacoffee.com/brianv1981`) card (bilaterally synced with `aim-recorder` via A-Mail), and green GitHub Actions CI (Run `52357190776`, reported to `aim-joshua` for `aim-ecosystem#5`) | ✅ RESOLVED |
 | `0b42fcf7` | Scaffolded sibling workspaces `../aim-recorder` (`AAC-LC .m4a @ 48 kbps`, now live & unified) and `../aim-vault` (harness-agnostic Zero-Trust Agentic Secret Broker, local commit `e20c87e`) | ✅ RESOLVED |
+| `088e159f` | Completed & promoted Issue #9 (`v0.6.0`, `d7d39ab`, `65/65` tests green) & Issue #16 (`v0.6.1`, `b1f573d`, `66/66` tests green): built zero-deletion, duplicate-safe Sovereign Restore Engine (`DeltaBundleReader`, `RestoreDeduplicationPolicy`, `RestoreEngine`, `AndroidHandsetRestoreTarget`, `RestoreScreen`, `AIMENC1` on-device decryption, temporary `ROLE_SMS` + `WRITE_CALL_LOG` guards) and added `aim-recorder v0.5.0` Schema v2.1 support (`.flac` + `.props/media/*.jpg` bookmark photos across Native + SAF + Restore) | ✅ RESOLVED |
+| `088e159f` | Verified `aim-calendar` already shipped `.m4a`/`.ogg` + Schema v2 ingestion (`ecc019d`, `#44`), then coordinated Wire Contract v1.1 (`GET /api/v1/bundles`) via A-Mail (`thr_b416c8fc9e55`, `aim-calendar` landed `8571d57` live on `:8765`), and shipped Issue #17 (`v0.7.0`, `a1d659a`, `68/68` tests green): Server & Cloud-first chronological multi-bundle restore across all 6 `SyncDestination`s (`AimHttpDestination` LAN→Remote failover, WebDAV, S3 SigV4, Google Drive, Dropbox, OneDrive) + `RemoteRestoreCoordinator` (1-bundle temp cache, SHA-256 verification) | ✅ RESOLVED |
+| `088e159f` | Shipped Issue #18 (`v0.7.1`, `4c938d4`, CI Run `52427118409` green in `1m31s`, `68/68` tests green): relicensed `aim-mobile-backup` (plus local sibling workspaces `aim-md` `a1508dd` and `aim-vault` `e112fbb`) to **Apache License 2.0 + `NOTICE`** (GitHub Licensee verified `apache-2.0`), installed `v0.7.1` (`versionCode=23`) on `dev-phone` alongside `aim-recorder v1.1.0`, fixed `BrianV1981/aim-google` MIT dual copyright + upstream `steipete/gogcli` credit (`4776905`), and scaffolded `../aim-md` (J.O.S.H.U.A. v1.8.0, `83` LanceDB fragments, A-Mail `aim-md`, complete phased blueprint & `12,353`-plugin Obsidian demand matrix) | ✅ RESOLVED |
 
 ---
 
 ## 1. PROJECT IDENTITY
-**A.I.M. Mobile Backup** (`https://github.com/BrianV1981/aim-mobile-backup`, package `com.aim.mobilebackup`, currently **`v0.5.8` @ `6632236`**, **`61/61` unit tests green**, `0` Kotlin warnings, **GitHub Actions CI green**) is an MIT-licensed, sideloaded Android 14/15 sovereign 4-stream incremental delta shipper built in 100% Kotlin and Jetpack Compose using the unified 6-theme A.I.M. Emerald Matrix design system (matching `aim-grammar` and sibling `aim-recorder`).
+**A.I.M. Mobile Backup** (`https://github.com/BrianV1981/aim-mobile-backup`, package `com.aim.mobilebackup`, currently **`v0.7.1` @ `4c938d4`**, **`68/68` unit tests green across 19 suites**, `0` Kotlin warnings, **GitHub Actions CI Run `52427118409` green**, **`0` open issues**) is an **Apache-2.0-licensed** (`LICENSE` + `NOTICE`), sideloaded Android 14/15 sovereign 4-stream incremental delta shipper **and** Server/Cloud Restore Engine built in 100% Kotlin and Jetpack Compose using the unified 6-theme A.I.M. Emerald Matrix design system (matching `aim-grammar` and sibling `aim-recorder`).
 
-Both live Samsung Galaxy S23 handsets (`dev-phone` on `v0.5.8` and Brian's wife's `prod-primary` on `v0.5.3`) are actively shipping isolated delta bundles into [`aim-calendar`](https://github.com/BrianV1981/aim-calendar) (`ingest_receiver.py` on `192.168.4.20:8765`), and Stream 4 now ships a full **Universal Audio Source Hub** (`AudioSourceRegistry`) with seamless switching between A.I.M. Recorder, Talker ACR, Cube ACR, Samsung Call Recorder, ACR Phone, Stock/Voice Recorder, and Custom SAF.
+Brian's Samsung Galaxy S23 (`dev-phone`) is live on **`aim-mobile-backup v0.7.1`** + **`aim-recorder v1.1.0`** (`51` verified bundles on `aim-calendar`), and his primary production Galaxy S23 (`prod-primary`, currently on `aim-mobile-backup v0.5.3` with `22` verified bundles) is approved by Brian for full cutover to **`aim-mobile-backup v0.7.1` + `aim-recorder v1.1.0`** as soon as her phone toggles Wireless Debugging ON.
 
 ### Your Knowledge Base
 - `<repo-root>\memory-wiki\index.md`
@@ -43,48 +46,51 @@ Both live Samsung Galaxy S23 handsets (`dev-phone` on `v0.5.8` and Brian's wife'
 
 ---
 
-## 2. YOUR MISSION: SOVEREIGN RESTORE ENGINE (ISSUE #9 / `v0.6.0`) & PRODUCTION POLISH
-The entire `v0.3.0 → v0.5.8` roadmap is shipped and live-verified. Only **Issue #9** remains open in `aim-mobile-backup`, alongside optional operational upgrades for `prod-primary` and sibling repos.
+## 2. YOUR MISSION: `prod-primary` FULL CUTOVER & ECOSYSTEM CLEANUP
+All planned milestones (`v0.1.0 → v0.7.1`, Issues `#1–#18`) are shipped, tested (`68/68` green), and CI-verified with **`0` open issues** in `aim-mobile-backup`.
 
-### Execution Queue (in order — confirm priority with Operator Brian first!)
+### Execution Queue (in order — confirm readiness with Operator Brian first!)
 
-#### 1️⃣ Issue #9 (`v0.6.0`) — Sovereign Restore Engine & Supersede `Ad-Free-SMS-Backup-Restore#25`
-**Problem:** `aim-mobile-backup` is currently backup-only; legacy `BrianV1981/Ad-Free-SMS-Backup-Restore` cannot be formally retired (`Ad-Free-SMS-Backup-Restore#25`) until `aim-mobile-backup` can cleanly restore delta ZIPs (including optional `AIMENC1` AES-256-GCM decryption) onto a fresh handset.
-**Fix:** Inside `.\aim.ps1 fix 9`:
-1. Build pure-JVM streaming **`DeltaBundleReader`** (reads `manifest.json`, `sms/sms_delta.xml`, `calls/calls_delta.xml`, raw `media/*` parts, and optional `BundleEncryptor.decryptFile(...)` for `.zip.aimenc` envelopes) with full unit tests.
-2. Build Android **`RestoreCoordinator`** (temporary `ROLE_SMS` handoff via existing `RcsRoleHelper`, idempotent duplicate-safe SMS/MMS/Call Log insertion, strict zero-deletion guard, and non-destructive audio extraction to target folder).
-3. Add a clean Emerald Matrix **Restore** flow accessible from Settings → System (or dedicated route) using `AimMatrixButton` / `AimMatrixOutlinedButton` (no-wrap, 6-theme unified).
-4. Optionally evaluate clean `sovereign` (default, zero Play Services) vs `playStore` Gradle product flavors if Brian still wants a Play Store distribution track.
-5. Bump to **`v0.6.0`**, verify `testDebugUnitTest assembleDebug` + GitHub Actions CI green, promote, and coordinate archiving `Ad-Free-SMS-Backup-Restore#25`.
-**Key files:** `<repo-root>\app\src\main\java\com\example\smsbackuprestore\data\archiver\`, `<repo-root>\app\src\main\java\com\example\smsbackuprestore\data\crypto\BundleEncryptor.kt`, `<repo-root>\app\src\main\java\com\example\smsbackuprestore\rcs\RcsRoleStubs.kt`, `<repo-root>\app\src\main\java\com\example\smsbackuprestore\ui\screens\SettingsScreen.kt`
+#### 1️⃣ Full Production Cutover on Production S23 (`prod-primary`, Operator-Approved!)
+**Status:** Brian confirmed *"she is ready to switch over completely, both apps have worked flawlessly"* — only waiting for her S23 (`adb-redacted._adb-tls-connect._tcp`) to toggle **Settings → Developer options → Wireless debugging → ON** on home Wi-Fi (already paired; no pairing code needed).
+**Execution Steps (once she toggles Wireless Debugging ON):**
+1. Sideload `<repo-root>\app\build\outputs\apk\debug\aim-mobile-backup-v0.7.1-debug.apk` (`adb -s <prod> install -r`) and `../aim-recorder\app\build\outputs\apk\debug\aim-recorder-v1.1.0-debug.apk`.
+2. Pre-grant all ADB permissions & Samsung One UI guardrails so Accessibility enables with zero "Restricted settings" lockouts:
+   - `appops set com.aim.mobilebackup READ_RESTRICTED_MESSAGES allow`
+   - `appops set com.aim.mobilebackup MANAGE_EXTERNAL_STORAGE allow`
+   - `appops set com.aim.recorder ACCESS_RESTRICTED_SETTINGS allow`
+   - `appops set com.aim.recorder MANAGE_EXTERNAL_STORAGE allow`
+   - `dumpsys deviceidle whitelist +com.aim.mobilebackup` & `+com.aim.recorder`
+3. Keep TalkerACR installed/untouched until she records **1 verified live call** in A.I.M. Recorder and confirms it ships cleanly into `delta_inbox/prod-primary/`.
+4. Optionally configure a Tailscale/Cloudflare Secondary Failover URL on `prod-primary` for off-site sync.
 
-#### 2️⃣ Optional Operational Upgrades (When Brian Requests)
-- **Upgrade `prod-primary` (`Wireless-ADB`) from `v0.5.3` → `v0.5.8`:** Push `aim-mobile-backup-v0.5.8-debug.apk` over Wireless ADB so Brian's wife gets the Universal Audio Source Hub, new A.I.M. brand icon, 6 themes, and tactile Matrix controls, plus optionally configure a Tailscale/Cloudflare Secondary Failover URL for off-site sync.
-- **`aim-calendar` `.m4a`/`.ogg` Ingestion Follow-Up (Requires Operator Approval Before A-Mail Dispatch):** Currently `aim-calendar/core/ingest_receiver.py` copies `.m4a` + v2 `.props/*.json` out of `audio/TalkerACR/All` verbatim (`shutil.copy2`), but only increments `audio_copied` on `.amr`, and `batch_diarize.py` / `batch_ingest.py` still filter `f.endswith(".amr")`. Coordinate with `aim-calendar` when Brian switches `prod-primary` from TalkerACR to `aim-recorder`.
-- **Publish `aim-vault` Remote & Explore `aim-md`:** `../aim-vault` (`e20c87e`) is currently local-only (not yet pushed to GitHub). Brian also discussed building a paywall-free sovereign Markdown/calendar app (`aim-md`) informed by the `obsidian-releases` plugin demand scan (`12,353` plugins analyzed).
+#### 2️⃣ Optional Open-Source Release Hygiene (When Brian Requests)
+- **Archive Legacy Repo (`BrianV1981/Ad-Free-SMS-Backup-Restore#25`):** Sovereign Restore (`v0.6.0` + `v0.7.0` Server & Cloud Pull) now completely supersedes the legacy repo; confirm with Brian before adding the successor banner and archiving `Ad-Free-SMS-Backup-Restore`.
+- **Automated GitHub Releases (`.apk` + `.sha256`):** Brian chose pure open-source GitHub distribution (skipping Play Store politics & extra hub apps); optionally add a tag-triggered Release job to `.github/workflows/ci.yml` so Obtainium users get automatic updates.
+- **Sibling Workspaces Ready for Fresh Sessions:** `../aim-md` (`a1508dd`, Apache-2.0) and `../aim-vault` (`e112fbb`, Apache-2.0) are both locally scaffolded with clean J.O.S.H.U.A. OS, `memory-wiki/`, and `HANDOFF.md` (not yet pushed to GitHub).
 
 ---
 
 ## 3. DETAILED ANALYSIS / BREAKDOWN
 
 ### Live Environment & Verified Hardware State (`2026-12-28`)
-- **`aim-calendar` Receiver:** Running in WSL2 (`ingest_receiver.py` pid `677`, LAN `http://192.168.4.20:8765`, Hyper-V Firewall rule `AIMDeltaReceiver8765` open, `AIM_ALLOWED_DEVICES=dev-phone,prod-primary`, `AIM_PROD_DEVICES=prod-primary`).
-- **Brian's Galaxy S23 (`dev-phone`, `SM_S911U`, `adb-redacted._adb-tls-connect._tcp`):**
-  - Running **`aim-mobile-backup v0.5.8`** (`6632236`) and **`aim-recorder v0.3.1+`** (visually unified on all 6 `aim-grammar` themes, Matrix scramble, and no-wrap controls).
-  - `READ_RESTRICTED_MESSAGES: allow` active; verified live `delta_dev-phone_20261228T174857Z.zip` (`1.31 MB`) containing 4 live A.I.M. Recorder `.m4a` + Schema v2 `.props/*.json` sidecars alongside 2 TalkerACR `.amr` recordings, plus live `ACTION_RECORDING_FINALIZED` broadcast handshake & 0-byte deduplication.
-- **Primary Production Galaxy S23 (`prod-primary`, `SM_S911U`, `adb-redacted._adb-tls-connect._tcp`, `Wireless-ADB`):**
-  - Reclaimed `36.80 GB` by clearing & uninstalling `com.riteshsahu.SMSBackupRestore`; running `aim-mobile-backup v0.5.3` with `READ_RESTRICTED_MESSAGES: allow`, `MANAGE_EXTERNAL_STORAGE: allow`, battery exemption, and TalkerACR intact.
-  - Actively shipping verified production delta bundles into `~/aim-calendar/conversations/delta_inbox/prod-primary/` (`2026-12-27` catch-up + live `2026-12-28` deltas).
-- **GitHub Actions CI:** `.github/workflows/ci.yml` live on `main` (`1299d0f`, Run `52357190776` `success` in `4m10s`; auto-runs on every `push`/`pull_request` to `main`).
+- **`aim-calendar` Receiver:** Running in WSL2 (`aim-receiver.service`, LAN `http://192.168.4.20:8765`, Hyper-V Firewall rule `AIMDeltaReceiver8765` open, `AIM_ALLOWED_DEVICES=dev-phone,prod-primary`, `AIM_PROD_DEVICES=prod-primary`). Both `.m4a`/`.ogg` + Schema v2 diarization (`ecc019d`) AND Wire Contract v1.1 read-only `GET /api/v1/bundles` restore endpoints (`8571d57`, `122/122` tests green) are LIVE (`51` `dev-phone` bundles, `22` `prod-primary` bundles).
+- **Brian's Galaxy S23 (`dev-phone`, `SM_S911U`, `adb-redacted._adb-tls-connect._tcp`, `Wireless-ADB`):**
+  - Running **`aim-mobile-backup v0.7.1`** (`versionCode=23`, Apache-2.0) and **`aim-recorder v1.1.0`** (`versionCode=13`).
+  - `READ_RESTRICTED_MESSAGES: allow` active; instant `ACTION_RECORDING_FINALIZED` broadcast handshake live-verified; Server Restore wired directly to `http://192.168.4.20:8765`.
+- **Primary Production Galaxy S23 (`prod-primary`, `SM_S911U`, `adb-redacted._adb-tls-connect._tcp`):**
+  - Reclaimed `36.80 GB` by clearing & uninstalling `com.riteshsahu.SMSBackupRestore`; currently running `aim-mobile-backup v0.5.3` with `22` verified bundles in `delta_inbox/prod-primary/`. Ready to cut over to `aim-mobile-backup v0.7.1` + `aim-recorder v1.1.0` once Wireless Debugging is flipped ON.
+- **GitHub Actions CI:** `.github/workflows/ci.yml` live and green on `main` (Run `52427118409` `success` in `1m31s`); GitHub Licensee verified **`Apache License 2.0`**.
 
 ### Explicit Scope Boundaries (Locked by Operator)
-- **IN SCOPE:** Clean phased execution of Issue #9 (`v0.6.0` Restore Engine), 6-theme unified A.I.M. Emerald Matrix UX (`AimMatrixButton`, `AimMatrixOutlinedButton`, `AimMatrixChip`, `AimSovereignHeroCard`, `AimCoffeeSupportCard`), zero Play Services bloat, and strict `X-AIM-Device-ID` isolation.
-- **OUT OF SCOPE:** `"Ask A.I.M."` mobile RAG/chat tab (`aim-connect` owns it), bolting a Markdown editor (`aim-md`) into `aim-mobile-backup`, and re-adding `play-services-auth` / `google-api-services-drive`.
+- **IN SCOPE:** Clean open-source Apache-2.0 distribution via GitHub, Server & Cloud Restore (`v0.7.0+`), Universal Audio Source Hub (`.amr`/`.m4a`/`.ogg`/`.flac` + Schema v2.1 `.props/media/*.jpg`), 6-theme unified A.I.M. Emerald Matrix UX, zero Play Services bloat, and strict `X-AIM-Device-ID` isolation.
+- **OUT OF SCOPE:** Google Play Store app-hub / sideloader wrapper, `"Ask A.I.M."` mobile RAG/chat tab (`aim-connect` owns it), bolting a Markdown editor (`aim-md` owns it) into `aim-mobile-backup`, and re-adding `play-services-auth` / `google-api-services-drive`.
 
 ---
 
 ## 4. IMPLEMENTATION STRATEGY
-1. **Align with Operator on Turn 1** (strictly observe **YOLO Restraint Mandate** on inquiries!). Confirm whether to kick off **Issue #9 (`v0.6.0` Restore Engine)**, push `v0.5.8` to `prod-primary`, or coordinate `.m4a` diarization with `aim-calendar`.
+1. **Align with Operator on Turn 1** (strictly observe **YOLO Restraint Mandate** on inquiries!). Confirm whether `prod-primary` has Wireless Debugging toggled ON for the `v0.7.1` + `aim-recorder v1.1.0` cutover.
+2. **Wireless ADB Discovery on Windows PowerShell 5.1:** Always run `& $adb start-server; Start-Sleep -Seconds 6; & $adb mdns services; & $adb devices -l` inside a **single** shell session (non-daemon tool sessions terminate background child processes on exit, so `adb` needs a 5–6s window in the same invocation to hear mDNS broadcasts).
 2. **Strict Atomic GitOps Worktrees (`.\aim.ps1 fix <id>` → `..\..\aim.ps1 promote`):**
    - Never edit Kotlin/Gradle/res files directly on `main`.
    - Always set `$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"` and run `.\gradlew.bat --stop` inside the worktree before `..\..\aim.ps1 promote` so Windows file handles don't block worktree deletion.
@@ -113,22 +119,25 @@ The entire `v0.3.0 → v0.5.8` roadmap is shipped and live-verified. Only **Issu
 - **J.O.S.H.U.A. CLI Launcher (Windows):** `<repo-root>\aim.ps1`
 - **GitHub Actions CI:** `<repo-root>\.github\workflows\ci.yml`
 - **Memory Wiki:** `<repo-root>\memory-wiki\index.md`, `pages\sovereign_roadmap_and_ui_v2.md`, `pages\device_onboarding_sop.md`, `pages\aim_calendar_wire_contract_v1.md`
-- **Latest Built APK:** `<repo-root>\app\build\outputs\apk\debug\aim-mobile-backup-v0.5.8-debug.apk`
+- **Latest Built APK:** `<repo-root>\app\build\outputs\apk\debug\aim-mobile-backup-v0.7.1-debug.apk`
+- **Sibling Latest Recorder APK:** `../aim-recorder\app\build\outputs\apk\debug\aim-recorder-v1.1.0-debug.apk`
+- **License & Attribution:** `<repo-root>\LICENSE` (Apache-2.0), `<repo-root>\NOTICE`
 - **Gradle & Manifest:** `<repo-root>\app\build.gradle.kts`, `<repo-root>\app\src\main\AndroidManifest.xml`
 - **Audio Source Hub & Extractors:** `<repo-root>\app\src\main\java\com\example\smsbackuprestore\data\extraction\` (`AudioSourceRegistry.kt`, `TalkerAcrSyncEngine.kt`, `TalkerAcrDiffPlanner.kt`, `WatermarkQueryBuilder.kt`, `SmsExtractionEngine.kt`, `MmsExtractionEngine.kt`, `CallLogExtractionEngine.kt`)
-- **Archiver, Crypto, Auth & Transport:** `data\archiver\DeltaBundleBuilder.kt`, `data\crypto\BundleEncryptor.kt`, `data\auth\` (`OAuthPkceEngine.kt`, `OAuthTokenStore.kt`, `OAuthCallbackHandler.kt`), `data\sync\` (`DeltaSyncCoordinator.kt`, `SyncDestination.kt`, `AimCalendarSyncEngine.kt`, `WebDavDestination.kt`, `S3CompatibleDestination.kt`, `GoogleDriveDestination.kt`, `DropboxDestination.kt`, `OneDriveDestination.kt`)
+- **Sovereign Restore Engine:** `<repo-root>\app\src\main\java\com\example\smsbackuprestore\data\restore\` (`RestoreModels.kt`, `RestoreDeduplicationPolicy.kt`, `DeltaBundleReader.kt`, `RestoreEngine.kt`, `RemoteRestoreCoordinator.kt`, `AndroidHandsetRestoreTarget.kt`)
+- **Archiver, Crypto, Auth & Transport:** `data\archiver\DeltaBundleBuilder.kt`, `data\crypto\BundleEncryptor.kt`, `data\auth\` (`OAuthPkceEngine.kt`, `OAuthTokenStore.kt`, `OAuthCallbackHandler.kt`), `data\sync\` (`DeltaSyncCoordinator.kt`, `SyncDestination.kt`, `AimCalendarSyncEngine.kt`, `AimHttpDestination.kt`, `WebDavDestination.kt`, `S3CompatibleDestination.kt`, `GoogleDriveDestination.kt`, `DropboxDestination.kt`, `OneDriveDestination.kt`)
 - **Workers & Handshake:** `worker\` (`BackupWorker.kt`, `WorkManagerHelper.kt`, `AimRecorderBroadcastReceiver.kt`, `ScheduleDelayCalculator.kt`, `SyncNotificationHelper.kt`, `BatteryOptimizationHelper.kt`)
-- **Unified 6-Theme Tactile Matrix UI:** `MainActivity.kt`, `ui\theme\` (`Theme.kt`, `AimMatrixScramble.kt`), `ui\components\AimComponents.kt`, `ui\screens\` (`DashboardScreen.kt`, `SettingsScreen.kt`, `SyncHistoryScreen.kt`, `UserGuideScreen.kt`), `ui\viewmodel\BackupViewModel.kt`
-- **Unit Test Suite (`61/61` passing across 17 suites):** `<repo-root>\app\src\test\java\com\example\smsbackuprestore\`
-- **Sibling Workspaces:** `../aim-recorder`, `../aim-vault`
+- **Unified 6-Theme Tactile Matrix UI:** `MainActivity.kt`, `Navigation.kt`, `ui\theme\` (`Theme.kt`, `AimMatrixScramble.kt`), `ui\components\AimComponents.kt`, `ui\screens\` (`DashboardScreen.kt`, `RestoreScreen.kt`, `SettingsScreen.kt`, `SyncHistoryScreen.kt`, `UserGuideScreen.kt`), `ui\viewmodel\` (`BackupViewModel.kt`, `RestoreViewModel.kt`)
+- **Unit Test Suite (`68/68` passing across 19 suites):** `<repo-root>\app\src\test\java\com\example\smsbackuprestore\`
+- **Sibling Workspaces:** `../aim-recorder` (live `v1.1.0`), `../aim-md` (`a1508dd`, Apache-2.0), `../aim-vault` (`e112fbb`, Apache-2.0)
 
 ---
 
 ## 7. THE FULL PICTURE / WHAT COMES AFTER
-1. **Milestone `v0.6.0` (Issue #9):** Sovereign Restore Engine (streaming `DeltaBundleReader`, `AIMENC1` decryption, temporary `ROLE_SMS` duplicate-safe restore, non-destructive audio restore) → closes and retires `BrianV1981/Ad-Free-SMS-Backup-Restore#25`.
-2. **`prod-primary` Upgrade & Failover:** Push `v0.5.8` (or `v0.6.0`) to primary production S23 (`Wireless-ADB`) and optionally configure Tailscale/Cloudflare Secondary Failover URL for off-site sync.
-3. **`aim-calendar` `.m4a` Diarization Support:** Coordinate with `aim-calendar` to extend `batch_diarize.py` / `batch_ingest.py` + `ingest_receiver.py` counter from `.amr`-only to `.m4a`/`.ogg` so `aim-recorder` calls diarize straight into Daily Notes & LanceDB.
-4. **Ecosystem Strategy:** Build `aim-vault` MVP (harness-agnostic Zero-Trust Agentic Secret Broker), publish its GitHub remote, and evaluate standalone cross-platform `aim-md` (free-sync, AI-native Markdown + Calendar cockpit informed by `obsidian-releases` stats) without bloating `aim-mobile-backup`.
+1. **`prod-primary` Cutover (`aim-mobile-backup v0.7.1` + `aim-recorder v1.1.0`):** Push both APKs over Wireless ADB, verify 1 live call recording in A.I.M. Recorder lands in `delta_inbox/prod-primary/`, and optionally configure Tailscale/Cloudflare Secondary Failover URL.
+2. **Legacy Repo Closeout (`BrianV1981/Ad-Free-SMS-Backup-Restore#25`):** Add successor banner pointing to `aim-mobile-backup` and archive once Brian approves.
+3. **Automated GitHub Releases:** Optional tag-triggered GitHub Release job publishing signed `.apk` + `.sha256` assets for Obtainium users.
+4. **Ecosystem Next Builds (Separate Sessions):** Kick off Phase 1 in `../aim-md` (Apache-2.0 paywall-free Obsidian replacement) and `../aim-vault` (Apache-2.0 harness-agnostic Zero-Trust Agentic Secret Broker).
 
 ---
 
@@ -142,6 +151,6 @@ The entire `v0.3.0 → v0.5.8` roadmap is shipped and live-verified. Only **Issu
 ---
 
 ## 9. IMMEDIATE NEXT STEPS
-1. Run `.\aim.ps1 doctor`, `git status -sb`, and `gh issue list --state open` to confirm clean `main` (`6632236` + handoff commit) and Issue #9 open.
+1. Run `.\aim.ps1 doctor`, `git status -sb`, and `gh issue list --state open` to confirm clean `main` (`v0.7.1`, `0` open issues, CI green).
 2. Check active A-Mail inbox: `aim-mail --mailbox-dir "%USERPROFILE%\.aim\mailbox" inbox aim-mobile-backup --state active`.
-3. Confirm with Operator Brian (respecting YOLO Restraint if he opens with a question!) whether to kick off **Issue #9 (`.\aim.ps1 fix 9`, `v0.6.0` Sovereign Restore Engine)**, push `v0.5.8` to `prod-primary`, or coordinate `aim-calendar`'s `.m4a` diarization update.
+3. Confirm with Operator Brian (respecting YOLO Restraint if he opens with a question!) whether his primary production S23 (`prod-primary`) has Wireless Debugging toggled ON for the `aim-mobile-backup v0.7.1` + `aim-recorder v1.1.0` cutover, or whether he wants to archive `Ad-Free-SMS-Backup-Restore#25` / add automated GitHub Releases.
