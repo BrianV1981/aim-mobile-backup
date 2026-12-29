@@ -1,5 +1,6 @@
 package com.example.smsbackuprestore.data.auth
 
+import com.example.smsbackuprestore.data.crypto.AtRestSecretCodec
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -15,7 +16,10 @@ private data class OAuthTokenVault(
  * Atomic file-backed OAuth 2.0 token & pending PKCE session persistence.
  * Keeps tokens in app-private storage with automatic refresh resolution.
  */
-class OAuthTokenStore(private val stateDir: File) {
+class OAuthTokenStore(
+    private val stateDir: File,
+    private val secretCodec: AtRestSecretCodec? = null
+) {
     private val json = Json {
         prettyPrint = true
         ignoreUnknownKeys = true
@@ -37,26 +41,31 @@ class OAuthTokenStore(private val stateDir: File) {
     fun saveToken(record: OAuthTokenRecord) {
         val updated = readVault().tokens.toMutableMap()
         updated[record.provider.key] = record
-        writeAtomically(tokensFile, json.encodeToString(OAuthTokenVault(tokens = updated)))
+        val serialized = json.encodeToString(OAuthTokenVault(tokens = updated))
+        writeAtomically(tokensFile, encodeIfConfigured(serialized))
     }
 
     @Synchronized
     fun clearToken(provider: OAuthProvider) {
         val updated = readVault().tokens.toMutableMap()
         updated.remove(provider.key)
-        writeAtomically(tokensFile, json.encodeToString(OAuthTokenVault(tokens = updated)))
+        val serialized = json.encodeToString(OAuthTokenVault(tokens = updated))
+        writeAtomically(tokensFile, encodeIfConfigured(serialized))
     }
 
     @Synchronized
     fun savePendingSession(session: PendingPkceSession) {
-        writeAtomically(pendingFile, json.encodeToString(session))
+        val serialized = json.encodeToString(session)
+        writeAtomically(pendingFile, encodeIfConfigured(serialized))
     }
 
     @Synchronized
     fun readPendingSession(): PendingPkceSession? {
         if (!pendingFile.exists()) return null
         return try {
-            json.decodeFromString<PendingPkceSession>(pendingFile.readText(StandardCharsets.UTF_8))
+            val raw = pendingFile.readText(StandardCharsets.UTF_8)
+            val decoded = decodeIfConfigured(raw, pendingFile)
+            json.decodeFromString<PendingPkceSession>(decoded)
         } catch (_: Exception) {
             null
         }
@@ -112,10 +121,26 @@ class OAuthTokenStore(private val stateDir: File) {
     private fun readVault(): OAuthTokenVault {
         if (!tokensFile.exists()) return OAuthTokenVault()
         return try {
-            json.decodeFromString<OAuthTokenVault>(tokensFile.readText(StandardCharsets.UTF_8))
+            val raw = tokensFile.readText(StandardCharsets.UTF_8)
+            val decoded = decodeIfConfigured(raw, tokensFile)
+            json.decodeFromString<OAuthTokenVault>(decoded)
         } catch (_: Exception) {
             OAuthTokenVault()
         }
+    }
+
+    private fun encodeIfConfigured(plaintext: String): String {
+        val codec = secretCodec ?: return plaintext
+        return codec.encode(plaintext)
+    }
+
+    private fun decodeIfConfigured(raw: String, backingFile: File): String {
+        val codec = secretCodec ?: return raw
+        val decoded = codec.decode(raw)
+        if (decoded.wasLegacyPlaintext && decoded.plaintext.isNotBlank()) {
+            writeAtomically(backingFile, codec.encode(decoded.plaintext))
+        }
+        return decoded.plaintext
     }
 
     private fun writeAtomically(target: File, content: String) {

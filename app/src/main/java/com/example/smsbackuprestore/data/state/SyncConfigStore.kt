@@ -1,14 +1,50 @@
 package com.example.smsbackuprestore.data.state
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.example.smsbackuprestore.data.auth.OAuthTokenStore
+import com.example.smsbackuprestore.data.crypto.AndroidKeystoreSecretCipher
+import com.example.smsbackuprestore.data.crypto.AtRestSecretCodec
 import com.example.smsbackuprestore.data.extraction.AudioSourceRegistry
 import com.example.smsbackuprestore.data.model.DeltaSyncConfig
 import com.example.smsbackuprestore.data.model.SyncDestinationType
 import java.io.File
 
-class SyncConfigStore(private val context: Context) {
+class SyncConfigStore(
+    private val context: Context,
+    private val secretCodec: AtRestSecretCodec = AndroidKeystoreSecretCipher.createCodec()
+) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun readSecretWithAutoMigration(
+        key: String,
+        migrationEditor: SharedPreferences.Editor,
+        migratedCount: IntArray
+    ): String {
+        val stored = prefs.getString(key, "") ?: ""
+        if (stored.isEmpty()) return ""
+        return try {
+            val decoded = secretCodec.decode(stored)
+            if (decoded.wasLegacyPlaintext && decoded.plaintext.isNotEmpty()) {
+                migrationEditor.putString(key, secretCodec.encode(decoded.plaintext))
+                migratedCount[0]++
+            }
+            decoded.plaintext
+        } catch (e: Exception) {
+            DiagnosticLog.recordError("ConfigStore", "Failed to unwrap at-rest secret for key=$key", e)
+            ""
+        }
+    }
+
+    private fun encodeSecretSafely(key: String, plaintext: String): String {
+        if (plaintext.isEmpty()) return ""
+        return try {
+            secretCodec.encode(plaintext)
+        } catch (e: Exception) {
+            DiagnosticLog.recordError("ConfigStore", "Failed to encrypt at-rest secret for key=$key", e)
+            plaintext
+        }
+    }
 
     fun loadConfig(): DeltaSyncConfig {
         val destKey = prefs.getString(KEY_DESTINATION_TYPE, "aim_http") ?: "aim_http"
@@ -20,26 +56,38 @@ class SyncConfigStore(private val context: Context) {
             "onedrive" -> SyncDestinationType.ONEDRIVE
             else -> SyncDestinationType.AIM_HTTP
         }
+        val migrationEditor = prefs.edit()
+        val migratedCount = intArrayOf(0)
+        val authToken = readSecretWithAutoMigration(KEY_AUTH_TOKEN, migrationEditor, migratedCount)
+        val cfAccessSecret = readSecretWithAutoMigration(KEY_CF_ACCESS_CLIENT_SECRET, migrationEditor, migratedCount)
+        val webDavPassword = readSecretWithAutoMigration(KEY_WEBDAV_PASSWORD, migrationEditor, migratedCount)
+        val s3SecretKey = readSecretWithAutoMigration(KEY_S3_SECRET_ACCESS_KEY, migrationEditor, migratedCount)
+        val encryptionPassphrase = readSecretWithAutoMigration(KEY_ENCRYPTION_PASSPHRASE, migrationEditor, migratedCount)
+        if (migratedCount[0] > 0) {
+            migrationEditor.apply()
+            DiagnosticLog.record("ConfigStore", "Migrated ${migratedCount[0]} legacy secret(s) to Keystore AES-GCM")
+        }
+
         return DeltaSyncConfig(
             destinationType = destType,
             serverUrl = prefs.getString(KEY_SERVER_URL, "") ?: "",
             secondaryServerUrl = prefs.getString(KEY_SECONDARY_SERVER_URL, "") ?: "",
-            authToken = prefs.getString(KEY_AUTH_TOKEN, "") ?: "",
+            authToken = authToken,
             cfAccessClientId = prefs.getString(KEY_CF_ACCESS_CLIENT_ID, "") ?: "",
-            cfAccessClientSecret = prefs.getString(KEY_CF_ACCESS_CLIENT_SECRET, "") ?: "",
+            cfAccessClientSecret = cfAccessSecret,
             webDavUrl = prefs.getString(KEY_WEBDAV_URL, "") ?: "",
             webDavUsername = prefs.getString(KEY_WEBDAV_USERNAME, "") ?: "",
-            webDavPassword = prefs.getString(KEY_WEBDAV_PASSWORD, "") ?: "",
+            webDavPassword = webDavPassword,
             s3EndpointUrl = prefs.getString(KEY_S3_ENDPOINT_URL, "") ?: "",
             s3Bucket = prefs.getString(KEY_S3_BUCKET, "") ?: "",
             s3Region = prefs.getString(KEY_S3_REGION, "auto") ?: "auto",
             s3AccessKeyId = prefs.getString(KEY_S3_ACCESS_KEY_ID, "") ?: "",
-            s3SecretAccessKey = prefs.getString(KEY_S3_SECRET_ACCESS_KEY, "") ?: "",
+            s3SecretAccessKey = s3SecretKey,
             s3KeyPrefix = prefs.getString(KEY_S3_KEY_PREFIX, "") ?: "",
             oauthClientId = prefs.getString(KEY_OAUTH_CLIENT_ID, "") ?: "",
             cloudFolderName = prefs.getString(KEY_CLOUD_FOLDER_NAME, "AIM-Mobile-Backup") ?: "AIM-Mobile-Backup",
             encryptUploads = prefs.getBoolean(KEY_ENCRYPT_UPLOADS, false),
-            encryptionPassphrase = prefs.getString(KEY_ENCRYPTION_PASSPHRASE, "") ?: "",
+            encryptionPassphrase = encryptionPassphrase,
             deviceId = prefs.getString(KEY_DEVICE_ID, "") ?: "",
             includeMmsMedia = prefs.getBoolean(KEY_INCLUDE_MMS_MEDIA, true),
             includeTalkerAudio = prefs.getBoolean(KEY_INCLUDE_TALKER_AUDIO, true),
@@ -93,22 +141,22 @@ class SyncConfigStore(private val context: Context) {
             .putString(KEY_DESTINATION_TYPE, destKey)
             .putString(KEY_SERVER_URL, config.serverUrl.trim())
             .putString(KEY_SECONDARY_SERVER_URL, config.secondaryServerUrl.trim())
-            .putString(KEY_AUTH_TOKEN, config.authToken.trim())
+            .putString(KEY_AUTH_TOKEN, encodeSecretSafely(KEY_AUTH_TOKEN, config.authToken.trim()))
             .putString(KEY_CF_ACCESS_CLIENT_ID, config.cfAccessClientId.trim())
-            .putString(KEY_CF_ACCESS_CLIENT_SECRET, config.cfAccessClientSecret.trim())
+            .putString(KEY_CF_ACCESS_CLIENT_SECRET, encodeSecretSafely(KEY_CF_ACCESS_CLIENT_SECRET, config.cfAccessClientSecret.trim()))
             .putString(KEY_WEBDAV_URL, config.webDavUrl.trim())
             .putString(KEY_WEBDAV_USERNAME, config.webDavUsername.trim())
-            .putString(KEY_WEBDAV_PASSWORD, config.webDavPassword.trim())
+            .putString(KEY_WEBDAV_PASSWORD, encodeSecretSafely(KEY_WEBDAV_PASSWORD, config.webDavPassword.trim()))
             .putString(KEY_S3_ENDPOINT_URL, config.s3EndpointUrl.trim())
             .putString(KEY_S3_BUCKET, config.s3Bucket.trim())
             .putString(KEY_S3_REGION, config.s3Region.trim().ifBlank { "auto" })
             .putString(KEY_S3_ACCESS_KEY_ID, config.s3AccessKeyId.trim())
-            .putString(KEY_S3_SECRET_ACCESS_KEY, config.s3SecretAccessKey.trim())
+            .putString(KEY_S3_SECRET_ACCESS_KEY, encodeSecretSafely(KEY_S3_SECRET_ACCESS_KEY, config.s3SecretAccessKey.trim()))
             .putString(KEY_S3_KEY_PREFIX, config.s3KeyPrefix.trim())
             .putString(KEY_OAUTH_CLIENT_ID, config.oauthClientId.trim())
             .putString(KEY_CLOUD_FOLDER_NAME, config.cloudFolderName.trim().ifBlank { "AIM-Mobile-Backup" })
             .putBoolean(KEY_ENCRYPT_UPLOADS, config.encryptUploads)
-            .putString(KEY_ENCRYPTION_PASSPHRASE, config.encryptionPassphrase)
+            .putString(KEY_ENCRYPTION_PASSPHRASE, encodeSecretSafely(KEY_ENCRYPTION_PASSPHRASE, config.encryptionPassphrase))
             .putString(KEY_DEVICE_ID, config.deviceId.trim())
             .putBoolean(KEY_INCLUDE_MMS_MEDIA, config.includeMmsMedia)
             .putBoolean(KEY_INCLUDE_TALKER_AUDIO, config.includeTalkerAudio)
@@ -142,7 +190,7 @@ class SyncConfigStore(private val context: Context) {
     }
 
     fun createOAuthTokenStore(): OAuthTokenStore {
-        return OAuthTokenStore(File(context.filesDir, STATE_DIR_NAME))
+        return OAuthTokenStore(File(context.filesDir, STATE_DIR_NAME), secretCodec)
     }
 
     companion object {

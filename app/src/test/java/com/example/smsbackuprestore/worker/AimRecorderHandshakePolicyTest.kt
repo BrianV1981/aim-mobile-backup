@@ -84,4 +84,33 @@ class AimRecorderHandshakePolicyTest {
         assertTrue(minimal.contains("sidecar=false"))
         assertTrue(minimal.contains("sha256=none"))
     }
+
+    @Test
+    fun isAuthorizedSenderPackage_allowsAimRecorderSelfAndAdbShellWhileRejectingUntrustedPackages() {
+        // Android 14+ (API 34+) OS-populated sender packages
+        assertTrue(AimRecorderHandshakePolicy.isAuthorizedSenderPackage("com.aim.recorder"))
+        assertTrue(AimRecorderHandshakePolicy.isAuthorizedSenderPackage("com.aim.mobilebackup"))
+        assertTrue(AimRecorderHandshakePolicy.isAuthorizedSenderPackage("com.android.shell"))
+        // Pre-API-34 fallback (sentFromPackage unavailable -> null)
+        assertTrue(AimRecorderHandshakePolicy.isAuthorizedSenderPackage(null))
+
+        // Untrusted third-party packages are rejected
+        assertFalse(AimRecorderHandshakePolicy.isAuthorizedSenderPackage("com.untrusted.spammer"))
+        assertFalse(AimRecorderHandshakePolicy.isAuthorizedSenderPackage(""))
+    }
+
+    @Test
+    fun tryAcquireHandshakeSlot_enforcesCooldownWindowAgainstNuisanceBroadcastBursts() {
+        AimRecorderHandshakePolicy.resetCooldownForTests()
+        try {
+            assertTrue(AimRecorderHandshakePolicy.tryAcquireHandshakeSlot(nowElapsedMs = 100_000L, cooldownMs = 10_000L))
+            // Duplicate bursts within 10s are throttled
+            assertFalse(AimRecorderHandshakePolicy.tryAcquireHandshakeSlot(nowElapsedMs = 100_500L, cooldownMs = 10_000L))
+            assertFalse(AimRecorderHandshakePolicy.tryAcquireHandshakeSlot(nowElapsedMs = 109_999L, cooldownMs = 10_000L))
+            // Allowed again once cooldown elapses
+            assertTrue(AimRecorderHandshakePolicy.tryAcquireHandshakeSlot(nowElapsedMs = 110_000L, cooldownMs = 10_000L))
+        } finally {
+            AimRecorderHandshakePolicy.resetCooldownForTests()
+        }
+    }
 }

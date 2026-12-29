@@ -3,6 +3,8 @@ package com.example.smsbackuprestore.worker
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.SystemClock
 import com.example.smsbackuprestore.data.extraction.AudioSourceRegistry
 import com.example.smsbackuprestore.data.model.DeltaSyncConfig
 import com.example.smsbackuprestore.data.state.DiagnosticLog
@@ -27,9 +29,45 @@ object AimRecorderHandshakePolicy {
     const val EXTRA_SHA256 = "sha256"
     const val EXTRA_SOURCE_TYPE = "source_type"
     const val EXTRA_DURATION_MS = "duration_ms"
+    const val MIN_HANDSHAKE_COOLDOWN_MS = 10_000L
+
+    val AUTHORIZED_SENDER_PACKAGES: Set<String> = setOf(
+        "com.aim.recorder",
+        "com.aim.mobilebackup",
+        "com.android.shell"
+    )
+
+    private var lastAcceptedElapsedMs: Long? = null
 
     fun isHandshakeAction(action: String?): Boolean {
         return action == ACTION_RECORDING_FINALIZED
+    }
+
+    /**
+     * Validates OS-reported broadcast sender package (populated unforgeably by Android 14+ AMS via
+     * BroadcastReceiver.getSentFromPackage). Pre-API-34 devices pass null and rely on cooldown + config guards.
+     */
+    fun isAuthorizedSenderPackage(senderPackage: String?): Boolean {
+        if (senderPackage == null) return true
+        return senderPackage in AUTHORIZED_SENDER_PACKAGES
+    }
+
+    @Synchronized
+    fun tryAcquireHandshakeSlot(
+        nowElapsedMs: Long,
+        cooldownMs: Long = MIN_HANDSHAKE_COOLDOWN_MS
+    ): Boolean {
+        val last = lastAcceptedElapsedMs
+        if (last != null && nowElapsedMs >= last && (nowElapsedMs - last) < cooldownMs) {
+            return false
+        }
+        lastAcceptedElapsedMs = nowElapsedMs
+        return true
+    }
+
+    @Synchronized
+    fun resetCooldownForTests() {
+        lastAcceptedElapsedMs = null
     }
 
     fun shouldEnqueueSync(config: DeltaSyncConfig): Boolean {
@@ -60,6 +98,24 @@ class AimRecorderBroadcastReceiver : BroadcastReceiver() {
             return
         }
 
+        val senderPkg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                sentFromPackage
+            } catch (_: Throwable) {
+                null
+            }
+        } else {
+            null
+        }
+
+        if (!AimRecorderHandshakePolicy.isAuthorizedSenderPackage(senderPkg)) {
+            DiagnosticLog.record(
+                "RecorderHandshake",
+                "Rejected unauthorized broadcast sender=${senderPkg ?: "unknown"}"
+            )
+            return
+        }
+
         val event = RecordingFinalizedEvent(
             audioPath = intent.getStringExtra(AimRecorderHandshakePolicy.EXTRA_AUDIO_PATH),
             sidecarPath = intent.getStringExtra(AimRecorderHandshakePolicy.EXTRA_SIDECAR_PATH),
@@ -77,6 +133,11 @@ class AimRecorderBroadcastReceiver : BroadcastReceiver() {
                 "RecorderHandshake",
                 "Skipped ($summary): audioEnabled=${config.includeTalkerAudio}, ready=${config.isReadyForSync}"
             )
+            return
+        }
+
+        if (!AimRecorderHandshakePolicy.tryAcquireHandshakeSlot(SystemClock.elapsedRealtime())) {
+            DiagnosticLog.record("RecorderHandshake", "Throttled duplicate handshake within cooldown ($summary)")
             return
         }
 
