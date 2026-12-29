@@ -9,6 +9,7 @@ import com.example.smsbackuprestore.data.model.DeviceIdValidator
 import com.example.smsbackuprestore.data.model.ReceiverHealthResponse
 import com.example.smsbackuprestore.data.model.SyncDestinationType
 import com.example.smsbackuprestore.data.state.DiagnosticLog
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -28,6 +29,19 @@ private data class OneDriveInfoResponse(val driveType: String = "")
 
 @Serializable
 private data class OneDriveUploadSessionResponse(val uploadUrl: String = "")
+
+@Serializable
+private data class OneDriveChildrenResponse(
+    val value: List<OneDriveItemRef> = emptyList(),
+    @SerialName("@odata.nextLink") val nextLink: String = ""
+)
+
+@Serializable
+private data class OneDriveItemRef(
+    val id: String = "",
+    val name: String = "",
+    val size: Long = 0L
+)
 
 /**
  * Pure-OkHttp Microsoft Graph OneDrive destination using OAuth 2.0 PKCE tokens.
@@ -193,6 +207,130 @@ class OneDriveDestination(
             DeltaUploadResult.Rejected(null, "OneDrive network error: ${e.message}", retryable = true)
         } catch (t: Throwable) {
             DeltaUploadResult.Rejected(null, "${t::class.java.simpleName}: ${t.message}", retryable = false)
+        }
+    }
+
+    override fun listRemoteBundles(sourceDeviceId: String): RemoteBundleListResult {
+        val safeDeviceId = DeviceIdValidator.sanitizeOrNull(sourceDeviceId)
+            ?: return RemoteBundleListResult.Failure(reason = "Invalid Source Device ID")
+        val tokenRes = tokenStore.resolveValidAccessToken(
+            provider = OAuthProvider.ONEDRIVE,
+            clientId = clientId,
+            tokenEndpointOverride = tokenEndpointOverride
+        )
+        val accessToken = when (tokenRes) {
+            is OAuthExchangeResult.Success -> tokenRes.token.accessToken
+            is OAuthExchangeResult.Failure -> return RemoteBundleListResult.Failure(
+                reason = tokenRes.reason,
+                retryable = tokenRes.retryable
+            )
+        }
+
+        val cleanFolder = folderName.trim().trim('/').ifBlank { "AIM-Mobile-Backup" }
+        val allBundles = mutableListOf<RemoteBundleDescriptor>()
+
+        return try {
+            var nextUrl: String? =
+                "${graphBaseUrl.trimEnd('/')}/v1.0/me/drive/special/approot:/$cleanFolder/$safeDeviceId:/children?\$top=200&\$select=id,name,size"
+
+            while (!nextUrl.isNullOrBlank()) {
+                val req = Request.Builder()
+                    .url(nextUrl)
+                    .header("Authorization", "Bearer $accessToken")
+                    .get()
+                    .build()
+
+                client.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    if (resp.code == 404) {
+                        return RemoteBundleListResult.Success(safeDeviceId, emptyList(), "OneDrive")
+                    }
+                    if (!resp.isSuccessful) {
+                        return RemoteBundleListResult.Failure(
+                            httpCode = resp.code,
+                            reason = "OneDrive children HTTP ${resp.code}: ${body.take(140)}"
+                        )
+                    }
+                    val parsed = json.decodeFromString<OneDriveChildrenResponse>(body)
+                    for (item in parsed.value) {
+                        if (item.id.isNotBlank() && RemoteBundleIo.isRecognizedBundleFileName(item.name)) {
+                            allBundles.add(
+                                RemoteBundleDescriptor(
+                                    bundleId = RemoteBundleIo.bundleIdFromFileName(item.name),
+                                    fileName = item.name,
+                                    sizeBytes = item.size,
+                                    remoteRef = item.id
+                                )
+                            )
+                        }
+                    }
+                    nextUrl = parsed.nextLink.takeIf { it.isNotBlank() }
+                }
+            }
+
+            RemoteBundleListResult.Success(
+                deviceId = safeDeviceId,
+                bundles = allBundles.distinctBy { it.fileName }.sortedBy { it.fileName },
+                endpointLabel = "OneDrive"
+            )
+        } catch (e: IOException) {
+            RemoteBundleListResult.Failure(reason = "OneDrive network error: ${e.message}", retryable = true)
+        } catch (t: Throwable) {
+            RemoteBundleListResult.Failure(reason = "${t::class.java.simpleName}: ${t.message}")
+        }
+    }
+
+    override fun downloadRemoteBundle(
+        sourceDeviceId: String,
+        bundle: RemoteBundleDescriptor,
+        destFile: File
+    ): RemoteBundleDownloadResult {
+        val safeDeviceId = DeviceIdValidator.sanitizeOrNull(sourceDeviceId)
+            ?: return RemoteBundleDownloadResult.Failure(reason = "Invalid Source Device ID")
+        if (!RemoteBundleIo.isRecognizedBundleFileName(bundle.fileName)) {
+            return RemoteBundleDownloadResult.Failure(reason = "Unsafe bundle filename: ${bundle.fileName}")
+        }
+        val tokenRes = tokenStore.resolveValidAccessToken(
+            provider = OAuthProvider.ONEDRIVE,
+            clientId = clientId,
+            tokenEndpointOverride = tokenEndpointOverride
+        )
+        val accessToken = when (tokenRes) {
+            is OAuthExchangeResult.Success -> tokenRes.token.accessToken
+            is OAuthExchangeResult.Failure -> return RemoteBundleDownloadResult.Failure(
+                reason = tokenRes.reason,
+                retryable = tokenRes.retryable
+            )
+        }
+
+        val cleanFolder = folderName.trim().trim('/').ifBlank { "AIM-Mobile-Backup" }
+        val url = if (bundle.remoteRef.isNotBlank()) {
+            "${graphBaseUrl.trimEnd('/')}/v1.0/me/drive/items/${bundle.remoteRef}/content"
+        } else {
+            "${graphBaseUrl.trimEnd('/')}/v1.0/me/drive/special/approot:/$cleanFolder/$safeDeviceId/${bundle.fileName}:/content"
+        }
+
+        return try {
+            val req = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $accessToken")
+                .get()
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val err = resp.body?.string().orEmpty()
+                    return RemoteBundleDownloadResult.Failure(
+                        httpCode = resp.code,
+                        reason = "OneDrive download HTTP ${resp.code}: ${err.take(140)}"
+                    )
+                }
+                RemoteBundleIo.streamResponseBodyToFileWithSha256(resp.body, destFile, bundle.sha256)
+            }
+        } catch (e: IOException) {
+            RemoteBundleDownloadResult.Failure(reason = "OneDrive network error: ${e.message}", retryable = true)
+        } catch (t: Throwable) {
+            RemoteBundleDownloadResult.Failure(reason = "${t::class.java.simpleName}: ${t.message}")
         }
     }
 

@@ -202,12 +202,12 @@ fun UserGuideScreen(
                     )
                 }
 
-                AimSectionLabel("7 · Sovereign Restore Engine (v0.6.0)")
+                AimSectionLabel("7 · Sovereign Restore Engine (v0.7.0)")
                 AimGlassCard {
                     GuideBodyText(
-                        "• Zero-Deletion & Duplicate-Safe: Open Restore from the Dashboard or Settings -> System to import any A.I.M. .zip or AES-256-GCM encrypted .zip.aimenc bundle. Existing messages, calls, and audio are never deleted or overwritten.\n" +
-                            "• Temporary SMS Role: Android requires Default SMS permission to write SMS/MMS records. Grant it in 1 tap before restoring, then tap the amber banner right after to return to Google/Samsung Messages.\n" +
-                            "• Call Recordings: Extracted non-destructively into Documents/AIMRestoredAudio/<bundle_id>/."
+                        "• Server & Cloud Pull: Open Restore from the Dashboard or Settings -> System to list and replay chronological delta bundles straight from your A.I.M. Receiver, WebDAV, S3/R2, Google Drive, Dropbox, or OneDrive — streaming 1 bundle at a time and wiping temp files immediately.\n" +
+                            "• Zero-Deletion & Duplicate-Safe: Existing messages, calls, and audio are never deleted or overwritten; overlapping delta bundles deduplicate automatically (with Offline Local File mode available for USB restores).\n" +
+                            "• Temporary SMS Role: Grant Default SMS in 1 tap before restoring SMS/MMS, then tap the amber banner right after to return to Google/Samsung Messages."
                     )
                 }
 

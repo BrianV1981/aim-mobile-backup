@@ -11,8 +11,8 @@ android {
         applicationId = "com.aim.mobilebackup"
         minSdk = 24
         targetSdk = 36
-        versionCode = 21
-        versionName = "0.6.1"
+        versionCode = 22
+        versionName = "0.7.0"
     }
 
     buildTypes {

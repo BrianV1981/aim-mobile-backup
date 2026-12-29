@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,11 +24,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Warning
@@ -72,6 +77,7 @@ import com.example.smsbackuprestore.rcs.RcsRoleHelper
 import com.example.smsbackuprestore.ui.components.AimGlassCard
 import com.example.smsbackuprestore.ui.components.AimInfoBubble
 import com.example.smsbackuprestore.ui.components.AimMatrixButton
+import com.example.smsbackuprestore.ui.components.AimMatrixChip
 import com.example.smsbackuprestore.ui.components.AimMatrixOutlinedButton
 import com.example.smsbackuprestore.ui.components.AimMonospacePill
 import com.example.smsbackuprestore.ui.components.AimSectionLabel
@@ -83,7 +89,10 @@ import com.example.smsbackuprestore.ui.theme.JetBrainsMonoFamily
 import com.example.smsbackuprestore.ui.theme.LocalAimTokens
 import com.example.smsbackuprestore.ui.theme.LocalMatrixScramblePulse
 import com.example.smsbackuprestore.ui.theme.LocalMatrixScrambleTick
+import com.example.smsbackuprestore.ui.viewmodel.RemoteCatalogState
+import com.example.smsbackuprestore.ui.viewmodel.RemoteRestoreScope
 import com.example.smsbackuprestore.ui.viewmodel.RestoreRunState
+import com.example.smsbackuprestore.ui.viewmodel.RestoreSourceMode
 import com.example.smsbackuprestore.ui.viewmodel.RestoreViewModel
 import java.util.Locale
 
@@ -118,6 +127,7 @@ fun RestoreScreen(
             PackageManager.PERMISSION_GRANTED &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) ==
             PackageManager.PERMISSION_GRANTED
+        viewModel.refreshDestinationConfig()
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -171,15 +181,33 @@ fun RestoreScreen(
         unfocusedContainerColor = tokens.input
     )
 
+    val isRemoteMode = uiState.sourceMode == RestoreSourceMode.REMOTE_SERVER
+    val resolvedRemote = uiState.resolvedRemoteBundles()
     val inspection = uiState.inspection
-    val isBusy = uiState.runState is RestoreRunState.Restoring || uiState.runState is RestoreRunState.LoadingBundle
-    val needsSmsRole = (uiState.options.restoreSms && (inspection?.smsCount ?: 0) > 0) ||
-        (uiState.options.restoreMms && (inspection?.mmsCount ?: 0) > 0)
-    val needsCallPerm = uiState.options.restoreCalls && (inspection?.callCount ?: 0) > 0
+    val isBusy = uiState.runState is RestoreRunState.Restoring ||
+        uiState.runState is RestoreRunState.LoadingBundle ||
+        uiState.remoteCatalog is RemoteCatalogState.Fetching
 
-    val canStartRestore = !isBusy &&
-        inspection != null &&
-        !inspection.requiresPassphrase &&
+    val needsSmsRole = if (isRemoteMode) {
+        uiState.options.restoreSms || uiState.options.restoreMms
+    } else {
+        (uiState.options.restoreSms && (inspection?.smsCount ?: 0) > 0) ||
+            (uiState.options.restoreMms && (inspection?.mmsCount ?: 0) > 0)
+    }
+    val needsCallPerm = if (isRemoteMode) {
+        uiState.options.restoreCalls
+    } else {
+        uiState.options.restoreCalls && (inspection?.callCount ?: 0) > 0
+    }
+
+    val hasValidSourceReady = if (isRemoteMode) {
+        resolvedRemote.isNotEmpty() && (!uiState.remoteRequiresPassphrase || uiState.passphrase.isNotBlank())
+    } else {
+        inspection != null && !inspection.requiresPassphrase
+    }
+
+    val canExecuteNow = !isBusy &&
+        hasValidSourceReady &&
         uiState.options.anySelected &&
         (!needsSmsRole || isHoldingDefaultSms) &&
         (!needsCallPerm || hasCallWritePerm)
@@ -192,7 +220,8 @@ fun RestoreScreen(
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
                         titleContentColor = tokens.textPrimary,
-                        navigationIconContentColor = tokens.textPrimary
+                        navigationIconContentColor = tokens.textPrimary,
+                        actionIconContentColor = tokens.textSecondary
                     ),
                     title = {
                         Column {
@@ -210,7 +239,7 @@ fun RestoreScreen(
                                 stepIncrement = AimMatrixScramble.BUTTON_STEP
                             )
                             Text(
-                                text = "ZERO-DELETION · DUPLICATE-SAFE · v0.6.1",
+                                text = "SERVER & CLOUD PULL · DUPLICATE-SAFE · v0.7.0",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
                                 color = tokens.accent,
@@ -227,6 +256,19 @@ fun RestoreScreen(
                         }) {
                             Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
+                    },
+                    actions = {
+                        if (isRemoteMode) {
+                            IconButton(
+                                onClick = {
+                                    pulseGlobal()
+                                    viewModel.fetchRemoteBundles()
+                                },
+                                enabled = !isBusy
+                            ) {
+                                Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh Server Bundles")
+                            }
+                        }
                     }
                 )
             },
@@ -242,20 +284,33 @@ fun RestoreScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val primaryButtonText = when {
-                        uiState.runState is RestoreRunState.Restoring -> "Restoring Streams..."
+                        uiState.runState is RestoreRunState.Restoring -> "Restoring Timeline..."
+                        uiState.remoteCatalog is RemoteCatalogState.Fetching -> "Fetching Server Catalog..."
                         uiState.runState is RestoreRunState.LoadingBundle -> "Inspecting Bundle..."
-                        inspection == null -> "Select Backup Bundle First"
-                        inspection.requiresPassphrase -> "Unlock Bundle Above First"
+                        isRemoteMode && uiState.remoteCatalog !is RemoteCatalogState.Loaded -> "Fetch Server Bundles"
+                        isRemoteMode && resolvedRemote.isEmpty() -> "No Remote Bundles Selected"
+                        isRemoteMode && uiState.remoteRequiresPassphrase && uiState.passphrase.isBlank() -> "Enter Passphrase Above"
+                        !isRemoteMode && inspection == null -> "Select Local Backup File"
+                        !isRemoteMode && inspection?.requiresPassphrase == true -> "Unlock Bundle Above"
                         needsSmsRole && !isHoldingDefaultSms -> "Grant Temp SMS Role to Restore"
                         needsCallPerm && !hasCallWritePerm -> "Grant Call Log Permission"
-                        else -> "Restore Selected Streams"
+                        isRemoteMode -> "Pull & Restore (${resolvedRemote.size} Bundles)"
+                        else -> "Restore Local Bundle"
+                    }
+
+                    val primaryEnabled = when {
+                        isBusy -> false
+                        isRemoteMode && uiState.remoteCatalog !is RemoteCatalogState.Loaded -> true
+                        !isRemoteMode && inspection == null -> true
+                        else -> hasValidSourceReady && uiState.options.anySelected
                     }
 
                     AimMatrixButton(
                         text = primaryButtonText,
                         onClick = {
                             when {
-                                inspection == null -> documentPicker.launch(arrayOf("*/*"))
+                                isRemoteMode && uiState.remoteCatalog !is RemoteCatalogState.Loaded -> viewModel.fetchRemoteBundles()
+                                !isRemoteMode && inspection == null -> documentPicker.launch(arrayOf("*/*"))
                                 needsSmsRole && !isHoldingDefaultSms -> showRoleDialog = true
                                 needsCallPerm && !hasCallWritePerm -> callPermLauncher.launch(
                                     arrayOf(
@@ -263,11 +318,12 @@ fun RestoreScreen(
                                         Manifest.permission.WRITE_CALL_LOG
                                     )
                                 )
-                                else -> viewModel.startRestore()
+                                isRemoteMode -> viewModel.startRemoteRestore()
+                                else -> viewModel.startLocalRestore()
                             }
                         },
-                        enabled = !isBusy && (inspection == null || (!inspection.requiresPassphrase && uiState.options.anySelected)),
-                        icon = Icons.Default.Restore,
+                        enabled = primaryEnabled,
+                        icon = if (isRemoteMode) Icons.Default.CloudDownload else Icons.Default.Restore,
                         iconSize = 20.dp,
                         shape = RoundedCornerShape(14.dp),
                         fontSize = 15.sp,
@@ -277,7 +333,7 @@ fun RestoreScreen(
                     )
 
                     Text(
-                        text = "STRICTLY ADDITIVE · EXISTING MESSAGES & CALLS ARE NEVER DELETED",
+                        text = "CHRONOLOGICAL OLDEST -> NEWEST · ZERO-DELETION · 1-BUNDLE TEMP CACHE",
                         fontFamily = JetBrainsMonoFamily,
                         fontSize = 10.sp,
                         color = tokens.textMuted,
@@ -295,7 +351,7 @@ fun RestoreScreen(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // 0. Post-restore / active temporary ROLE_SMS reminder
+                // 0. Temporary ROLE_SMS reminder banner
                 if (isHoldingDefaultSms) {
                     AimGlassCard(
                         highlighted = true,
@@ -321,7 +377,7 @@ fun RestoreScreen(
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Ready to write SMS & MMS records. As soon as your restore finishes, switch Default SMS back to Google/Samsung Messages.",
+                            text = "Ready to insert SMS & MMS messages. When your restore finishes, switch Default SMS back to Google/Samsung Messages.",
                             fontFamily = InterFontFamily,
                             fontSize = 12.sp,
                             color = tokens.textSecondary
@@ -337,183 +393,347 @@ fun RestoreScreen(
                     }
                 }
 
-                // 1. Source Bundle Picker
-                AimSectionLabel("1 · Source Delta Bundle (.zip / .aimenc)")
-                AimGlassCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                text = uiState.stagedFileName ?: "No bundle selected",
-                                fontFamily = JetBrainsMonoFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 12.sp,
-                                color = if (uiState.stagedFileName != null) tokens.textPrimary else tokens.textMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            AimInfoBubble(
-                                title = "Supported Backup Bundles",
-                                body = "Select any A.I.M. Mobile Backup delta ZIP (.zip) or AES-256-GCM encrypted envelope (.zip.aimenc) from Downloads, USB, or cloud storage. Decryption happens 100% on-device in private cache and temp files are wiped immediately."
-                            )
-                        }
-                        if (inspection != null) {
-                            AimMonospacePill(
-                                text = if (inspection.isEncrypted) "AIMENC1" else "ZIP v1",
-                                accentColor = if (inspection.isEncrypted) tokens.accentSecondary else tokens.accent
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    AimMatrixOutlinedButton(
-                        text = if (uiState.stagedFileName == null) "Select .zip / .aimenc Bundle" else "Choose Different Bundle",
-                        onClick = { documentPicker.launch(arrayOf("*/*")) },
-                        enabled = !isBusy,
-                        icon = Icons.Default.FolderOpen,
-                        iconTint = tokens.accent,
-                        border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.55f)),
-                        modifier = Modifier.fillMaxWidth()
+                // Mode Switcher: Server / Cloud Pull (Primary) vs Local File Fallback
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AimMatrixChip(
+                        label = "Server / Cloud Pull",
+                        selected = isRemoteMode,
+                        onClick = { viewModel.setSourceMode(RestoreSourceMode.REMOTE_SERVER) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    AimMatrixChip(
+                        label = "Offline Local File",
+                        selected = !isRemoteMode,
+                        onClick = { viewModel.setSourceMode(RestoreSourceMode.LOCAL_FILE) },
+                        modifier = Modifier.weight(1f)
                     )
                 }
 
-                // 2. Conditional AIMENC1 Decryption Card
-                if (inspection != null && inspection.requiresPassphrase) {
-                    AimSectionLabel("2 · Unlock AES-256-GCM Envelope")
-                    AimGlassCard(
-                        highlighted = true,
-                        accentBorder = tokens.accentSecondary.copy(alpha = 0.6f)
-                    ) {
-                        Text(
-                            text = "This bundle is encrypted with AIMENC1 AES-256-GCM. Enter your passphrase to verify its manifest and inspect restorable streams.",
-                            fontFamily = InterFontFamily,
-                            fontSize = 12.sp,
-                            color = tokens.textSecondary
-                        )
+                if (isRemoteMode) {
+                    // 1. Server / Cloud Source Card
+                    AimSectionLabel("1 · Remote Destination & Source Device")
+                    AimGlassCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = uiState.destinationDisplay,
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                color = if (uiState.isDestinationConfigured) tokens.textPrimary else tokens.statusWarning,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            AimInfoBubble(
+                                title = "Read-Only Server & Cloud Pull",
+                                body = "Connects directly to your configured A.I.M. Receiver (with LAN -> Tailscale/Cloudflare failover), WebDAV, S3/R2, Google Drive, Dropbox, or OneDrive. Downloads one bundle at a time, restores in chronological order, and deletes temporary files immediately."
+                            )
+                        }
+
                         Spacer(modifier = Modifier.height(10.dp))
+
                         OutlinedTextField(
-                            value = uiState.passphrase,
-                            onValueChange = { viewModel.updatePassphrase(it) },
-                            label = { Text("AIMENC1 Passphrase", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            value = uiState.sourceDeviceId,
+                            onValueChange = { viewModel.updateSourceDeviceId(it) },
+                            label = { Text("Source Device ID to Restore", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
-                            visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
-                            trailingIcon = {
-                                IconButton(onClick = { showPassphrase = !showPassphrase }) {
-                                    Icon(
-                                        imageVector = if (showPassphrase) Icons.Default.LockOpen else Icons.Default.Lock,
-                                        contentDescription = "Toggle passphrase",
-                                        tint = tokens.textSecondary
-                                    )
-                                }
-                            },
+                            enabled = !isBusy,
                             colors = fieldColors,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (uiState.hasSavedPassphrase) {
-                                AimMatrixOutlinedButton(
-                                    text = "Use Saved Key",
-                                    onClick = { viewModel.applySavedPassphraseAndInspect() },
-                                    enabled = !isBusy,
+                            AimMatrixChip(
+                                label = "dev-phone",
+                                selected = uiState.sourceDeviceId == "dev-phone",
+                                onClick = {
+                                    viewModel.updateSourceDeviceId("dev-phone")
+                                    viewModel.fetchRemoteBundles()
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            AimMatrixChip(
+                                label = "prod-primary",
+                                selected = uiState.sourceDeviceId == "prod-primary",
+                                onClick = {
+                                    viewModel.updateSourceDeviceId("prod-primary")
+                                    viewModel.fetchRemoteBundles()
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            AimMatrixOutlinedButton(
+                                text = "Fetch",
+                                onClick = { viewModel.fetchRemoteBundles() },
+                                enabled = !isBusy,
+                                fontSize = 12.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        when (val cat = uiState.remoteCatalog) {
+                            is RemoteCatalogState.Idle -> {
+                                Text(
+                                    text = "Tap Fetch to list backup bundles stored on your server.",
+                                    fontFamily = InterFontFamily,
                                     fontSize = 12.sp,
-                                    modifier = Modifier.weight(1f)
+                                    color = tokens.textMuted
                                 )
                             }
+                            is RemoteCatalogState.Fetching -> {
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = tokens.accent,
+                                    trackColor = tokens.borderStrong
+                                )
+                            }
+                            is RemoteCatalogState.Error -> {
+                                Text(
+                                    text = cat.reason,
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 11.sp,
+                                    color = tokens.statusError
+                                )
+                            }
+                            is RemoteCatalogState.Loaded -> {
+                                val totalBytes = cat.bundles.sumOf { it.sizeBytes }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(tokens.consoleBg)
+                                        .border(1.dp, tokens.borderHairline, RoundedCornerShape(10.dp))
+                                        .padding(10.dp)
+                                ) {
+                                    if (cat.bundles.isEmpty()) {
+                                        Text(
+                                            text = "0 bundles found on ${cat.endpointLabel} for '${cat.deviceId}'",
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontSize = 11.sp,
+                                            color = tokens.statusWarning
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "found=${cat.bundles.size} bundles (${formatRestoreBytes(totalBytes)}) via ${cat.endpointLabel}\n" +
+                                                "oldest=${cat.bundles.first().bundleId}\n" +
+                                                "newest=${cat.bundles.last().bundleId}",
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontSize = 11.sp,
+                                            lineHeight = 16.sp,
+                                            color = tokens.accent
+                                        )
+                                    }
+                                }
+
+                                if (cat.bundles.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        AimMatrixChip(
+                                            label = "All (${cat.bundles.size})",
+                                            selected = uiState.remoteScope == RemoteRestoreScope.ALL_BUNDLES,
+                                            onClick = { viewModel.setRemoteScope(RemoteRestoreScope.ALL_BUNDLES) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        AimMatrixChip(
+                                            label = "Latest (1)",
+                                            selected = uiState.remoteScope == RemoteRestoreScope.LATEST_ONLY,
+                                            onClick = { viewModel.setRemoteScope(RemoteRestoreScope.LATEST_ONLY) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        AimMatrixChip(
+                                            label = "Select",
+                                            selected = uiState.remoteScope == RemoteRestoreScope.CUSTOM_SELECTION,
+                                            onClick = { viewModel.setRemoteScope(RemoteRestoreScope.CUSTOM_SELECTION) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+
+                                    if (uiState.remoteScope == RemoteRestoreScope.CUSTOM_SELECTION) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            cat.bundles.asReversed().take(25).forEach { b ->
+                                                val checked = b.fileName in uiState.selectedRemoteFileNames
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(if (checked) tokens.cardActive else tokens.consoleBg)
+                                                        .border(
+                                                            1.dp,
+                                                            if (checked) tokens.accent.copy(alpha = 0.55f) else tokens.borderHairline,
+                                                            RoundedCornerShape(8.dp)
+                                                        )
+                                                        .clickable(enabled = !isBusy) {
+                                                            pulseGlobal()
+                                                            viewModel.toggleRemoteBundleSelection(b.fileName)
+                                                        }
+                                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (checked) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                                                        contentDescription = null,
+                                                        tint = if (checked) tokens.accent else tokens.textMuted,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Text(
+                                                        text = b.bundleId,
+                                                        fontFamily = JetBrainsMonoFamily,
+                                                        fontSize = 11.sp,
+                                                        color = tokens.textPrimary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    Text(
+                                                        text = formatRestoreBytes(b.sizeBytes),
+                                                        fontFamily = JetBrainsMonoFamily,
+                                                        fontSize = 10.sp,
+                                                        color = tokens.textSecondary,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (uiState.remoteRequiresPassphrase) {
+                        AimSectionLabel("2 · AIMENC1 Decryption Key")
+                        AimGlassCard(
+                            highlighted = true,
+                            accentBorder = tokens.accentSecondary.copy(alpha = 0.6f)
+                        ) {
+                            OutlinedTextField(
+                                value = uiState.passphrase,
+                                onValueChange = { viewModel.updatePassphrase(it) },
+                                label = { Text("AIMENC1 Passphrase", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                singleLine = true,
+                                visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { showPassphrase = !showPassphrase }) {
+                                        Icon(
+                                            imageVector = if (showPassphrase) Icons.Default.LockOpen else Icons.Default.Lock,
+                                            contentDescription = "Toggle passphrase",
+                                            tint = tokens.textSecondary
+                                        )
+                                    }
+                                },
+                                colors = fieldColors,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                } else {
+                    // Offline Local File Fallback Mode
+                    AimSectionLabel("1 · Offline Local Bundle (.zip / .aimenc)")
+                    AimGlassCard {
+                        Text(
+                            text = uiState.stagedFileName ?: "No local file selected",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            color = if (uiState.stagedFileName != null) tokens.textPrimary else tokens.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        AimMatrixOutlinedButton(
+                            text = if (uiState.stagedFileName == null) "Select Local .zip / .aimenc File" else "Choose Different File",
+                            onClick = { documentPicker.launch(arrayOf("*/*")) },
+                            enabled = !isBusy,
+                            icon = Icons.Default.FolderOpen,
+                            iconTint = tokens.accent,
+                            border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.55f)),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        if (inspection != null && inspection.requiresPassphrase) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = uiState.passphrase,
+                                onValueChange = { viewModel.updatePassphrase(it) },
+                                label = { Text("AIMENC1 Passphrase", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                singleLine = true,
+                                visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+                                colors = fieldColors,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
                             AimMatrixButton(
                                 text = "Decrypt & Inspect",
                                 onClick = { viewModel.inspectStagedBundle() },
                                 enabled = !isBusy && uiState.passphrase.isNotBlank(),
-                                fontSize = 12.sp,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
                 }
 
-                // 3. Verified Bundle Manifest & 4-Stream Toggles
-                if (inspection != null && !inspection.requiresPassphrase) {
-                    AimSectionLabel("2 · Verified Manifest & Stream Selection")
+                // Streams & Permissions (shown whenever remote bundles exist or local file inspected)
+                if ((isRemoteMode && resolvedRemote.isNotEmpty()) || (!isRemoteMode && inspection != null && !inspection.requiresPassphrase)) {
+                    AimSectionLabel("2 · Streams to Restore")
                     AimGlassCard {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(tokens.consoleBg)
-                                .border(1.dp, tokens.borderHairline, RoundedCornerShape(10.dp))
-                                .padding(10.dp)
-                        ) {
-                            Text(
-                                text = "bundle=${inspection.bundleId}\n" +
-                                    "device=${inspection.deviceId.ifBlank { "unknown" }}  size=${formatRestoreBytes(inspection.sizeBytes)}\n" +
-                                    "sha256=${inspection.sha256Hex.take(16)}...",
-                                fontFamily = JetBrainsMonoFamily,
-                                fontSize = 11.sp,
-                                lineHeight = 16.sp,
-                                color = tokens.textPrimary
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
                         RestoreStreamToggle(
                             title = "SMS Messages",
-                            detail = "${inspection.smsCount} messages · duplicate-safe",
-                            checked = uiState.options.restoreSms && inspection.smsCount > 0,
-                            enabled = !isBusy && inspection.smsCount > 0,
+                            detail = if (isRemoteMode) "Chronological replay · duplicate-safe" else "${inspection?.smsCount ?: 0} messages · duplicate-safe",
+                            checked = uiState.options.restoreSms,
+                            enabled = !isBusy,
                             switchColors = switchColors,
-                            onCheckedChange = { checked ->
-                                viewModel.updateOptions { it.copy(restoreSms = checked) }
-                            }
+                            onCheckedChange = { checked -> viewModel.updateOptions { it.copy(restoreSms = checked) } }
                         )
                         HorizontalDivider(color = tokens.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
                         RestoreStreamToggle(
                             title = "MMS & Binary Media",
-                            detail = "${inspection.mmsCount} MMS · ${inspection.mediaEntryCount} media parts",
-                            checked = uiState.options.restoreMms && inspection.mmsCount > 0,
-                            enabled = !isBusy && inspection.mmsCount > 0,
+                            detail = if (isRemoteMode) "Raw binary photos & attachments" else "${inspection?.mmsCount ?: 0} MMS · ${inspection?.mediaEntryCount ?: 0} media parts",
+                            checked = uiState.options.restoreMms,
+                            enabled = !isBusy,
                             switchColors = switchColors,
-                            onCheckedChange = { checked ->
-                                viewModel.updateOptions { it.copy(restoreMms = checked) }
-                            }
+                            onCheckedChange = { checked -> viewModel.updateOptions { it.copy(restoreMms = checked) } }
                         )
                         HorizontalDivider(color = tokens.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
                         RestoreStreamToggle(
                             title = "Call History",
-                            detail = "${inspection.callCount} call records · duplicate-safe",
-                            checked = uiState.options.restoreCalls && inspection.callCount > 0,
-                            enabled = !isBusy && inspection.callCount > 0,
+                            detail = if (isRemoteMode) "Incoming, outgoing & missed calls" else "${inspection?.callCount ?: 0} call records",
+                            checked = uiState.options.restoreCalls,
+                            enabled = !isBusy,
                             switchColors = switchColors,
-                            onCheckedChange = { checked ->
-                                viewModel.updateOptions { it.copy(restoreCalls = checked) }
-                            }
+                            onCheckedChange = { checked -> viewModel.updateOptions { it.copy(restoreCalls = checked) } }
                         )
                         HorizontalDivider(color = tokens.borderHairline, modifier = Modifier.padding(vertical = 8.dp))
                         RestoreStreamToggle(
                             title = "Call Recordings & Metadata",
-                            detail = "${inspection.audioEntryCount} recordings · non-destructive extract",
-                            checked = uiState.options.restoreAudio && inspection.audioEntryCount > 0,
-                            enabled = !isBusy && inspection.audioEntryCount > 0,
+                            detail = "Non-destructive extract into Documents/AIMRestoredAudio/",
+                            checked = uiState.options.restoreAudio,
+                            enabled = !isBusy,
                             switchColors = switchColors,
-                            onCheckedChange = { checked ->
-                                viewModel.updateOptions { it.copy(restoreAudio = checked) }
-                            }
+                            onCheckedChange = { checked -> viewModel.updateOptions { it.copy(restoreAudio = checked) } }
                         )
                     }
 
-                    // 4. Permissions & Role Readiness
                     AimSectionLabel("3 · Handset Write Guards")
                     AimGlassCard {
                         Row(
@@ -529,7 +749,7 @@ fun RestoreScreen(
                                 Icon(
                                     imageVector = Icons.Default.Shield,
                                     contentDescription = null,
-                                    tint = if (canStartRestore) tokens.statusOnline else tokens.accent,
+                                    tint = if (canExecuteNow) tokens.statusOnline else tokens.accent,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
@@ -543,8 +763,8 @@ fun RestoreScreen(
                                 )
                             }
                             AimMonospacePill(
-                                text = if (canStartRestore) "READY" else "ACTION",
-                                accentColor = if (canStartRestore) tokens.statusOnline else tokens.statusWarning
+                                text = if (canExecuteNow) "READY" else "ACTION",
+                                accentColor = if (canExecuteNow) tokens.statusOnline else tokens.statusWarning
                             )
                         }
 
@@ -598,7 +818,7 @@ fun RestoreScreen(
                     }
                 }
 
-                // 5. Execution Telemetry / Receipt Console
+                // Execution Telemetry / Receipt Console
                 when (val run = uiState.runState) {
                     is RestoreRunState.LoadingBundle -> {
                         AimGlassCard {
@@ -669,7 +889,7 @@ fun RestoreScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "RESTORE COMPLETE (${s.durationMs}ms)",
+                                    text = "RESTORE COMPLETE · ${s.bundlesRestored} BUNDLE(S) (${s.durationMs}ms)",
                                     fontFamily = JetBrainsMonoFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp,
@@ -686,13 +906,13 @@ fun RestoreScreen(
                                     .padding(10.dp)
                             ) {
                                 val lines = buildString {
-                                    append("sms:   +${s.smsInserted} inserted · ${s.smsSkippedDuplicate} skipped\n")
-                                    append("mms:   +${s.mmsInserted} inserted (${s.mmsMediaRestored} media) · ${s.mmsSkippedDuplicate} skipped\n")
-                                    append("calls: +${s.callsInserted} inserted · ${s.callsSkippedDuplicate} skipped\n")
-                                    append("audio: +${s.audioExtracted} extracted · ${s.audioSkippedExisting} existing")
-                                    if (s.audioExtracted > 0 && s.audioOutputLabel.isNotBlank()) {
-                                        append("\ndir:   ${s.audioOutputLabel}")
+                                    if (s.bytesDownloaded > 0L) {
+                                        append("pulled: ${formatRestoreBytes(s.bytesDownloaded)} from '${s.deviceId}' (temp wiped)\n")
                                     }
+                                    append("sms:    +${s.smsInserted} inserted · ${s.smsSkippedDuplicate} skipped\n")
+                                    append("mms:    +${s.mmsInserted} inserted (${s.mmsMediaRestored} media) · ${s.mmsSkippedDuplicate} skipped\n")
+                                    append("calls:  +${s.callsInserted} inserted · ${s.callsSkippedDuplicate} skipped\n")
+                                    append("audio:  +${s.audioExtracted} extracted · ${s.audioSkippedExisting} existing")
                                     if (s.errors.isNotEmpty()) {
                                         append("\nwarnings: ${s.errors.size} (${s.errors.first()})")
                                     }
@@ -845,6 +1065,7 @@ private fun RestoreStreamToggle(
 
 private fun formatRestoreBytes(bytes: Long): String {
     return when {
+        bytes >= 1024L * 1024L * 1024L -> String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
         bytes >= 1024L * 1024L -> String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))
         bytes >= 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
         else -> "$bytes B"

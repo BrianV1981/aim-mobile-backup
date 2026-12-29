@@ -1,4 +1,4 @@
-# A.I.M. Mobile Backup — Sovereign User Guide (`v0.6.0`)
+# A.I.M. Mobile Backup — Sovereign User Guide (`v0.7.0`)
 
 **A.I.M. Mobile Backup** (`com.aim.mobilebackup`) is a 100% read-only, sideloaded Android 14/15 incremental delta shipper for [`aim-calendar`](https://github.com/BrianV1981/aim-calendar). It streams **SMS**, **raw binary MMS media**, **Call Logs**, and **TalkerACR call recordings** (`*.amr` + `.props/*.json`) in small verified ZIP bundles without Google Play Services, cloud OAuth bloat, or ever modifying or deleting handset data.
 
@@ -99,11 +99,12 @@ adb shell appops set com.aim.mobilebackup READ_RESTRICTED_MESSAGES allow
 
 ---
 
-## 7. Sovereign Restore Engine (`v0.6.0`)
+## 7. Sovereign Restore Engine (`v0.7.0` — Server & Cloud Pull)
 
 A.I.M. Mobile Backup includes a built-in, zero-deletion **Sovereign Restore Engine** (accessible from the Dashboard **Restore** button or **Settings → System → Sovereign Restore Engine**):
 
-- **Supported Bundles:** Select any A.I.M. delta ZIP (`.zip`) or AES-256-GCM encrypted envelope (`.zip.aimenc`). Encrypted bundles are unlocked 100% on-device using your passphrase (or your saved key in one tap), and temporary decrypted ZIPs are wiped immediately after inspection or restore.
-- **Strictly Additive & Duplicate-Safe:** Existing SMS, MMS, Call Logs, and audio files on the handset are **never** deleted or overwritten. Re-running restore on the same or overlapping delta bundles skips duplicates automatically.
-- **Temporary `ROLE_SMS` & `WRITE_CALL_LOG` Guards:** Android requires the active Default SMS app to insert restored SMS and MMS (including raw binary media parts). Grant the temporary SMS role in 1 tap before restoring messages, then tap the amber **Switch Back to Default Messenger** banner immediately afterward to return to Google/Samsung Messages.
-- **Non-Destructive Audio Extraction:** Call recordings and `.props/*.json` sidecars extract into `Documents/AIMRestoredAudio/<bundle_id>/` without overwriting existing files.
+- **Server & Cloud Pull (Primary Mode):** Connects directly to your configured A.I.M. Receiver (`GET /api/v1/bundles` with automatic LAN → Tailscale/Cloudflare failover), WebDAV, S3/R2, Google Drive, Dropbox, or OneDrive. Pick a **Source Device ID** (e.g. `prod-primary` or `dev-phone`) to replay all historical delta bundles chronologically (`oldest → newest`), downloading one bundle at a time and wiping temp files immediately.
+- **Offline Local File Fallback:** Switch to **Offline Local File** to import any `.zip` or AES-256-GCM encrypted `.zip.aimenc` bundle from Downloads or USB storage.
+- **Strictly Additive & Duplicate-Safe:** Existing SMS, MMS, Call Logs, and audio files on the handset are **never** deleted or overwritten. Re-running restore on overlapping delta bundles skips duplicates automatically.
+- **Temporary `ROLE_SMS` & `WRITE_CALL_LOG` Guards:** Grant the temporary SMS role in 1 tap before restoring SMS/MMS, then tap the amber **Switch Back to Default Messenger** banner right after.
+- **Non-Destructive Audio Extraction:** Call recordings, `.props/*.json` sidecars, and Schema v2.1 `.props/media/*.jpg` bookmark photos extract into `Documents/AIMRestoredAudio/<bundle_id>/` without overwriting existing files.

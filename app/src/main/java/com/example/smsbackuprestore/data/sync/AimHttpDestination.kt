@@ -109,6 +109,68 @@ class AimHttpDestination(
         }
     }
 
+    override fun listRemoteBundles(sourceDeviceId: String): RemoteBundleListResult {
+        val headers = buildExtraHeaders()
+        val primaryRes = primaryEngine.listDeltaBundles(primaryUrl, authToken, sourceDeviceId, headers)
+        if (primaryRes is RemoteBundleListResult.Success) {
+            return primaryRes.copy(endpointLabel = "Primary")
+        }
+        val failed = primaryRes as RemoteBundleListResult.Failure
+        val fallback = secondaryUrl.trim()
+        if (fallback.isBlank() || (failed.httpCode != null && !failed.retryable)) {
+            return failed
+        }
+        return when (val secRes = secondaryEngine.listDeltaBundles(fallback, authToken, sourceDeviceId, headers)) {
+            is RemoteBundleListResult.Success -> secRes.copy(endpointLabel = "Failover")
+            is RemoteBundleListResult.Failure -> RemoteBundleListResult.Failure(
+                httpCode = secRes.httpCode ?: failed.httpCode,
+                reason = "Primary failed (${failed.reason}); Failover failed (${secRes.reason})",
+                retryable = secRes.retryable || failed.retryable
+            )
+        }
+    }
+
+    override fun downloadRemoteBundle(
+        sourceDeviceId: String,
+        bundle: RemoteBundleDescriptor,
+        destFile: File
+    ): RemoteBundleDownloadResult {
+        val headers = buildExtraHeaders()
+        val primaryRes = primaryEngine.downloadDeltaBundle(
+            serverUrl = primaryUrl,
+            authToken = authToken,
+            sourceDeviceId = sourceDeviceId,
+            bundle = bundle,
+            destFile = destFile,
+            extraHeaders = headers
+        )
+        if (primaryRes is RemoteBundleDownloadResult.Downloaded) {
+            return primaryRes
+        }
+        val failed = primaryRes as RemoteBundleDownloadResult.Failure
+        val fallback = secondaryUrl.trim()
+        if (fallback.isBlank() || (failed.httpCode != null && !failed.retryable)) {
+            return failed
+        }
+        return when (
+            val secRes = secondaryEngine.downloadDeltaBundle(
+                serverUrl = fallback,
+                authToken = authToken,
+                sourceDeviceId = sourceDeviceId,
+                bundle = bundle,
+                destFile = destFile,
+                extraHeaders = headers
+            )
+        ) {
+            is RemoteBundleDownloadResult.Downloaded -> secRes
+            is RemoteBundleDownloadResult.Failure -> RemoteBundleDownloadResult.Failure(
+                httpCode = secRes.httpCode ?: failed.httpCode,
+                reason = "Primary failed (${failed.reason}); Failover failed (${secRes.reason})",
+                retryable = secRes.retryable || failed.retryable
+            )
+        }
+    }
+
     companion object {
         const val HEADER_CF_ACCESS_CLIENT_ID = "CF-Access-Client-Id"
         const val HEADER_CF_ACCESS_CLIENT_SECRET = "CF-Access-Client-Secret"

@@ -12,8 +12,11 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.xml.sax.Attributes
+import org.xml.sax.helpers.DefaultHandler
 import java.io.File
 import java.io.IOException
+import java.net.URLDecoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -222,6 +225,140 @@ class WebDavDestination(
         } catch (t: Throwable) {
             DiagnosticLog.recordError("WebDAV", "Unexpected upload error", t)
             DeltaUploadResult.Rejected(null, "${t::class.java.simpleName}: ${t.message}", retryable = false)
+        }
+    }
+
+    override fun listRemoteBundles(sourceDeviceId: String): RemoteBundleListResult {
+        return try {
+            val cleanBase = normalizeBaseUrl()
+                ?: return RemoteBundleListResult.Failure(reason = "Invalid WebDAV URL")
+            val safeDeviceId = DeviceIdValidator.sanitizeOrNull(sourceDeviceId)
+                ?: return RemoteBundleListResult.Failure(reason = "Invalid Source Device ID")
+
+            val dirUrl = "$cleanBase/$safeDeviceId/"
+            val propBuilder = Request.Builder()
+                .url(dirUrl)
+                .header("Depth", "1")
+                .method("PROPFIND", "".toRequestBody("application/xml".toMediaType()))
+            applyAuthHeaders(propBuilder)?.let { return RemoteBundleListResult.Failure(reason = it) }
+
+            client.newCall(propBuilder.build()).execute().use { resp ->
+                if (resp.code == 404) {
+                    return RemoteBundleListResult.Success(safeDeviceId, emptyList(), "WebDAV")
+                }
+                if (!resp.isSuccessful && resp.code != 207) {
+                    val bodyStr = resp.body?.string().orEmpty()
+                    return RemoteBundleListResult.Failure(
+                        httpCode = resp.code,
+                        reason = "WebDAV PROPFIND HTTP ${resp.code}: ${bodyStr.take(140)}"
+                    )
+                }
+
+                val bundles = mutableListOf<RemoteBundleDescriptor>()
+                val stream = resp.body?.byteStream()
+                    ?: return RemoteBundleListResult.Success(safeDeviceId, emptyList(), "WebDAV")
+
+                stream.use { xmlIn ->
+                    RemoteBundleIo.parseXmlSafely(xmlIn, object : DefaultHandler() {
+                        private var inResponse = false
+                        private var currentTag = ""
+                        private val textBuf = StringBuilder()
+                        private var href = ""
+                        private var contentLength = 0L
+
+                        override fun startElement(uri: String?, localName: String?, qName: String?, attributes: Attributes?) {
+                            val tag = (localName?.takeIf { it.isNotBlank() } ?: qName ?: "").substringAfterLast(':').lowercase()
+                            currentTag = tag
+                            textBuf.setLength(0)
+                            if (tag == "response") {
+                                inResponse = true
+                                href = ""
+                                contentLength = 0L
+                            }
+                        }
+
+                        override fun characters(ch: CharArray, start: Int, length: Int) {
+                            if (inResponse) textBuf.append(ch, start, length)
+                        }
+
+                        override fun endElement(uri: String?, localName: String?, qName: String?) {
+                            val tag = (localName?.takeIf { it.isNotBlank() } ?: qName ?: "").substringAfterLast(':').lowercase()
+                            val value = textBuf.toString().trim()
+                            when (tag) {
+                                "href" -> if (inResponse && href.isEmpty()) href = value
+                                "getcontentlength" -> if (inResponse) contentLength = value.toLongOrNull() ?: 0L
+                                "response" -> {
+                                    inResponse = false
+                                    val cleanHref = href.trimEnd('/')
+                                    val rawBaseName = cleanHref.substringAfterLast('/')
+                                    val decodedName = try {
+                                        URLDecoder.decode(rawBaseName, "UTF-8")
+                                    } catch (_: Exception) {
+                                        rawBaseName
+                                    }
+                                    if (!href.endsWith("/") && RemoteBundleIo.isRecognizedBundleFileName(decodedName)) {
+                                        bundles.add(
+                                            RemoteBundleDescriptor(
+                                                bundleId = RemoteBundleIo.bundleIdFromFileName(decodedName),
+                                                fileName = decodedName,
+                                                sizeBytes = contentLength,
+                                                remoteRef = decodedName
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                            currentTag = ""
+                            textBuf.setLength(0)
+                        }
+                    })
+                }
+
+                RemoteBundleListResult.Success(
+                    deviceId = safeDeviceId,
+                    bundles = bundles.distinctBy { it.fileName }.sortedBy { it.fileName },
+                    endpointLabel = "WebDAV"
+                )
+            }
+        } catch (e: IOException) {
+            RemoteBundleListResult.Failure(reason = "WebDAV network error: ${e.message}", retryable = true)
+        } catch (t: Throwable) {
+            RemoteBundleListResult.Failure(reason = "${t::class.java.simpleName}: ${t.message}")
+        }
+    }
+
+    override fun downloadRemoteBundle(
+        sourceDeviceId: String,
+        bundle: RemoteBundleDescriptor,
+        destFile: File
+    ): RemoteBundleDownloadResult {
+        return try {
+            val cleanBase = normalizeBaseUrl()
+                ?: return RemoteBundleDownloadResult.Failure(reason = "Invalid WebDAV URL")
+            val safeDeviceId = DeviceIdValidator.sanitizeOrNull(sourceDeviceId)
+                ?: return RemoteBundleDownloadResult.Failure(reason = "Invalid Source Device ID")
+            if (!RemoteBundleIo.isRecognizedBundleFileName(bundle.fileName)) {
+                return RemoteBundleDownloadResult.Failure(reason = "Unsafe bundle filename: ${bundle.fileName}")
+            }
+
+            val objectUrl = "$cleanBase/$safeDeviceId/${bundle.fileName}"
+            val getBuilder = Request.Builder().url(objectUrl).get()
+            applyAuthHeaders(getBuilder)?.let { return RemoteBundleDownloadResult.Failure(reason = it) }
+
+            client.newCall(getBuilder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val err = resp.body?.string().orEmpty()
+                    return RemoteBundleDownloadResult.Failure(
+                        httpCode = resp.code,
+                        reason = "WebDAV GET HTTP ${resp.code}: ${err.take(140)}"
+                    )
+                }
+                RemoteBundleIo.streamResponseBodyToFileWithSha256(resp.body, destFile, bundle.sha256)
+            }
+        } catch (e: IOException) {
+            RemoteBundleDownloadResult.Failure(reason = "WebDAV network error: ${e.message}", retryable = true)
+        } catch (t: Throwable) {
+            RemoteBundleDownloadResult.Failure(reason = "${t::class.java.simpleName}: ${t.message}")
         }
     }
 

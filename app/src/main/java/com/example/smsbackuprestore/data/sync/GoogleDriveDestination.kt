@@ -31,10 +31,18 @@ private data class DriveAboutResponse(val user: DriveUser? = null)
 private data class DriveUser(val emailAddress: String = "", val displayName: String = "")
 
 @Serializable
-private data class DriveFileListResponse(val files: List<DriveFileRef> = emptyList())
+private data class DriveFileListResponse(
+    val nextPageToken: String = "",
+    val files: List<DriveFileRef> = emptyList()
+)
 
 @Serializable
-private data class DriveFileRef(val id: String = "", val name: String = "")
+private data class DriveFileRef(
+    val id: String = "",
+    val name: String = "",
+    val size: String = "0",
+    val appProperties: Map<String, String> = emptyMap()
+)
 
 /**
  * Pure-OkHttp Google Drive REST API v3 destination (zero Google Play Services SDK).
@@ -191,6 +199,160 @@ class GoogleDriveDestination(
             DeltaUploadResult.Rejected(null, "Google Drive network error: ${e.message}", retryable = true)
         } catch (t: Throwable) {
             DeltaUploadResult.Rejected(null, "${t::class.java.simpleName}: ${t.message}", retryable = false)
+        }
+    }
+
+    override fun listRemoteBundles(sourceDeviceId: String): RemoteBundleListResult {
+        val safeDeviceId = DeviceIdValidator.sanitizeOrNull(sourceDeviceId)
+            ?: return RemoteBundleListResult.Failure(reason = "Invalid Source Device ID")
+        val tokenRes = tokenStore.resolveValidAccessToken(
+            provider = OAuthProvider.GOOGLE_DRIVE,
+            clientId = clientId,
+            tokenEndpointOverride = tokenEndpointOverride
+        )
+        val accessToken = when (tokenRes) {
+            is OAuthExchangeResult.Success -> tokenRes.token.accessToken
+            is OAuthExchangeResult.Failure -> return RemoteBundleListResult.Failure(
+                reason = tokenRes.reason,
+                retryable = tokenRes.retryable
+            )
+        }
+
+        return try {
+            val rootName = folderName.trim().ifBlank { "AIM-Mobile-Backup" }
+            val rootFolderId = findFolderOnly(accessToken, rootName, parentId = null)
+                ?: return RemoteBundleListResult.Success(safeDeviceId, emptyList(), "GDrive")
+            val deviceFolderId = findFolderOnly(accessToken, safeDeviceId, parentId = rootFolderId)
+                ?: return RemoteBundleListResult.Success(safeDeviceId, emptyList(), "GDrive")
+
+            val allBundles = mutableListOf<RemoteBundleDescriptor>()
+            var pageToken: String? = null
+            do {
+                val urlBuilder = "${apiBaseUrl.trimEnd('/')}/drive/v3/files".toHttpUrl().newBuilder()
+                    .addQueryParameter("q", "'$deviceFolderId' in parents and trashed=false")
+                    .addQueryParameter("fields", "nextPageToken,files(id,name,size,appProperties)")
+                    .addQueryParameter("orderBy", "name")
+                    .addQueryParameter("pageSize", "200")
+                if (!pageToken.isNullOrBlank()) {
+                    urlBuilder.addQueryParameter("pageToken", pageToken)
+                }
+                val req = Request.Builder()
+                    .url(urlBuilder.build())
+                    .header("Authorization", "Bearer $accessToken")
+                    .get()
+                    .build()
+
+                client.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        return RemoteBundleListResult.Failure(
+                            httpCode = resp.code,
+                            reason = "Google Drive list HTTP ${resp.code}: ${body.take(140)}"
+                        )
+                    }
+                    val parsed = json.decodeFromString<DriveFileListResponse>(body)
+                    for (file in parsed.files) {
+                        if (file.id.isNotBlank() && RemoteBundleIo.isRecognizedBundleFileName(file.name)) {
+                            allBundles.add(
+                                RemoteBundleDescriptor(
+                                    bundleId = file.appProperties["aim_bundle_id"]
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?: RemoteBundleIo.bundleIdFromFileName(file.name),
+                                    fileName = file.name,
+                                    sizeBytes = file.size.toLongOrNull() ?: 0L,
+                                    sha256 = file.appProperties["aim_sha256"].orEmpty(),
+                                    remoteRef = file.id
+                                )
+                            )
+                        }
+                    }
+                    pageToken = parsed.nextPageToken.takeIf { it.isNotBlank() }
+                }
+            } while (!pageToken.isNullOrBlank())
+
+            RemoteBundleListResult.Success(
+                deviceId = safeDeviceId,
+                bundles = allBundles.distinctBy { it.fileName }.sortedBy { it.fileName },
+                endpointLabel = "GDrive"
+            )
+        } catch (e: IOException) {
+            RemoteBundleListResult.Failure(reason = "Google Drive network error: ${e.message}", retryable = true)
+        } catch (t: Throwable) {
+            RemoteBundleListResult.Failure(reason = "${t::class.java.simpleName}: ${t.message}")
+        }
+    }
+
+    override fun downloadRemoteBundle(
+        sourceDeviceId: String,
+        bundle: RemoteBundleDescriptor,
+        destFile: File
+    ): RemoteBundleDownloadResult {
+        if (bundle.remoteRef.isBlank()) {
+            return RemoteBundleDownloadResult.Failure(reason = "Missing Google Drive fileId")
+        }
+        val tokenRes = tokenStore.resolveValidAccessToken(
+            provider = OAuthProvider.GOOGLE_DRIVE,
+            clientId = clientId,
+            tokenEndpointOverride = tokenEndpointOverride
+        )
+        val accessToken = when (tokenRes) {
+            is OAuthExchangeResult.Success -> tokenRes.token.accessToken
+            is OAuthExchangeResult.Failure -> return RemoteBundleDownloadResult.Failure(
+                reason = tokenRes.reason,
+                retryable = tokenRes.retryable
+            )
+        }
+
+        return try {
+            val url = "${apiBaseUrl.trimEnd('/')}/drive/v3/files".toHttpUrl().newBuilder()
+                .addPathSegment(bundle.remoteRef)
+                .addQueryParameter("alt", "media")
+                .build()
+            val req = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $accessToken")
+                .get()
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val err = resp.body?.string().orEmpty()
+                    return RemoteBundleDownloadResult.Failure(
+                        httpCode = resp.code,
+                        reason = "Google Drive download HTTP ${resp.code}: ${err.take(140)}"
+                    )
+                }
+                RemoteBundleIo.streamResponseBodyToFileWithSha256(resp.body, destFile, bundle.sha256)
+            }
+        } catch (e: IOException) {
+            RemoteBundleDownloadResult.Failure(reason = "Google Drive network error: ${e.message}", retryable = true)
+        } catch (t: Throwable) {
+            RemoteBundleDownloadResult.Failure(reason = "${t::class.java.simpleName}: ${t.message}")
+        }
+    }
+
+    private fun findFolderOnly(accessToken: String, name: String, parentId: String?): String? {
+        val escapedName = name.replace("'", "\\'")
+        val parentClause = if (parentId != null) " and '$parentId' in parents" else ""
+        val query = "mimeType='application/vnd.google-apps.folder' and name='$escapedName' and trashed=false$parentClause"
+        val listUrl = "${apiBaseUrl.trimEnd('/')}/drive/v3/files".toHttpUrl().newBuilder()
+            .addQueryParameter("q", query)
+            .addQueryParameter("fields", "files(id,name)")
+            .addQueryParameter("pageSize", "1")
+            .build()
+        val req = Request.Builder()
+            .url(listUrl)
+            .header("Authorization", "Bearer $accessToken")
+            .get()
+            .build()
+        return client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val parsed = try {
+                json.decodeFromString<DriveFileListResponse>(resp.body?.string().orEmpty())
+            } catch (_: Exception) {
+                null
+            }
+            parsed?.files?.firstOrNull()?.id?.takeIf { it.isNotBlank() }
         }
     }
 

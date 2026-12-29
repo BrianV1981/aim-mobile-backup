@@ -11,6 +11,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
+import org.xml.sax.Attributes
+import org.xml.sax.helpers.DefaultHandler
 import java.io.File
 import java.io.IOException
 import java.text.SimpleDateFormat
@@ -193,6 +195,184 @@ class S3CompatibleDestination(
         } catch (t: Throwable) {
             DiagnosticLog.recordError("S3", "Unexpected upload error", t)
             DeltaUploadResult.Rejected(null, "${t::class.java.simpleName}: ${t.message}", retryable = false)
+        }
+    }
+
+    override fun listRemoteBundles(sourceDeviceId: String): RemoteBundleListResult {
+        return try {
+            if (accessKeyId.isBlank() || secretAccessKey.isBlank()) {
+                return RemoteBundleListResult.Failure(reason = "S3 credentials are blank")
+            }
+            val safeDeviceId = DeviceIdValidator.sanitizeOrNull(sourceDeviceId)
+                ?: return RemoteBundleListResult.Failure(reason = "Invalid Source Device ID")
+            val baseBucketUrl = buildObjectUrl()
+                ?: return RemoteBundleListResult.Failure(reason = "Invalid S3 Endpoint URL or Bucket")
+
+            val cleanPrefix = keyPrefix.trim().trim('/')
+            val devicePrefix = if (cleanPrefix.isBlank()) "$safeDeviceId/" else "$cleanPrefix/$safeDeviceId/"
+            val allBundles = mutableListOf<RemoteBundleDescriptor>()
+            var continuationToken: String? = null
+
+            do {
+                val urlBuilder = baseBucketUrl.newBuilder()
+                    .addQueryParameter("list-type", "2")
+                    .addQueryParameter("prefix", devicePrefix)
+                if (!continuationToken.isNullOrBlank()) {
+                    urlBuilder.addQueryParameter("continuation-token", continuationToken)
+                }
+                val listUrl = urlBuilder.build()
+
+                val signed = AwsSigV4Signer.signRequest(
+                    method = "GET",
+                    url = listUrl,
+                    region = region,
+                    accessKeyId = accessKeyId,
+                    secretAccessKey = secretAccessKey,
+                    payloadSha256Hex = AwsSigV4Signer.EMPTY_PAYLOAD_SHA256
+                )
+
+                val request = Request.Builder()
+                    .url(listUrl)
+                    .get()
+                    .header("Host", signed.host)
+                    .header("x-amz-date", signed.amzDate)
+                    .header("x-amz-content-sha256", signed.contentSha256)
+                    .header("Authorization", signed.authorization)
+                    .build()
+
+                var nextToken: String? = null
+                var isTruncated = false
+
+                client.newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        val err = resp.body?.string().orEmpty()
+                        return RemoteBundleListResult.Failure(
+                            httpCode = resp.code,
+                            reason = "S3 ListObjectsV2 HTTP ${resp.code}: ${err.take(140)}"
+                        )
+                    }
+                    val stream = resp.body?.byteStream() ?: break
+                    stream.use { xmlIn ->
+                        RemoteBundleIo.parseXmlSafely(xmlIn, object : DefaultHandler() {
+                            private var inContents = false
+                            private val textBuf = StringBuilder()
+                            private var key = ""
+                            private var size = 0L
+
+                            override fun startElement(uri: String?, localName: String?, qName: String?, attributes: Attributes?) {
+                                val tag = (localName?.takeIf { it.isNotBlank() } ?: qName ?: "").substringAfterLast(':').lowercase()
+                                textBuf.setLength(0)
+                                if (tag == "contents") {
+                                    inContents = true
+                                    key = ""
+                                    size = 0L
+                                }
+                            }
+
+                            override fun characters(ch: CharArray, start: Int, length: Int) {
+                                textBuf.append(ch, start, length)
+                            }
+
+                            override fun endElement(uri: String?, localName: String?, qName: String?) {
+                                val tag = (localName?.takeIf { it.isNotBlank() } ?: qName ?: "").substringAfterLast(':').lowercase()
+                                val valStr = textBuf.toString().trim()
+                                when (tag) {
+                                    "key" -> if (inContents) key = valStr
+                                    "size" -> if (inContents) size = valStr.toLongOrNull() ?: 0L
+                                    "istruncated" -> isTruncated = valStr.equals("true", ignoreCase = true)
+                                    "nextcontinuationtoken" -> nextToken = valStr.takeIf { it.isNotBlank() }
+                                    "contents" -> {
+                                        inContents = false
+                                        val baseName = key.substringAfterLast('/')
+                                        if (RemoteBundleIo.isRecognizedBundleFileName(baseName)) {
+                                            allBundles.add(
+                                                RemoteBundleDescriptor(
+                                                    bundleId = RemoteBundleIo.bundleIdFromFileName(baseName),
+                                                    fileName = baseName,
+                                                    sizeBytes = size,
+                                                    remoteRef = key
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                                textBuf.setLength(0)
+                            }
+                        })
+                    }
+                }
+                continuationToken = if (isTruncated) nextToken else null
+            } while (!continuationToken.isNullOrBlank())
+
+            RemoteBundleListResult.Success(
+                deviceId = safeDeviceId,
+                bundles = allBundles.distinctBy { it.fileName }.sortedBy { it.fileName },
+                endpointLabel = "S3:${bucket.trim()}"
+            )
+        } catch (e: IOException) {
+            RemoteBundleListResult.Failure(reason = "S3 network error: ${e.message}", retryable = true)
+        } catch (t: Throwable) {
+            RemoteBundleListResult.Failure(reason = "${t::class.java.simpleName}: ${t.message}")
+        }
+    }
+
+    override fun downloadRemoteBundle(
+        sourceDeviceId: String,
+        bundle: RemoteBundleDescriptor,
+        destFile: File
+    ): RemoteBundleDownloadResult {
+        return try {
+            if (accessKeyId.isBlank() || secretAccessKey.isBlank()) {
+                return RemoteBundleDownloadResult.Failure(reason = "S3 credentials are blank")
+            }
+            val safeDeviceId = DeviceIdValidator.sanitizeOrNull(sourceDeviceId)
+                ?: return RemoteBundleDownloadResult.Failure(reason = "Invalid Source Device ID")
+            if (!RemoteBundleIo.isRecognizedBundleFileName(bundle.fileName)) {
+                return RemoteBundleDownloadResult.Failure(reason = "Unsafe bundle filename: ${bundle.fileName}")
+            }
+
+            val cleanPrefix = keyPrefix.trim().trim('/')
+            val objectKey = bundle.remoteRef.takeIf { it.isNotBlank() } ?: if (cleanPrefix.isBlank()) {
+                "$safeDeviceId/${bundle.fileName}"
+            } else {
+                "$cleanPrefix/$safeDeviceId/${bundle.fileName}"
+            }
+            val url = buildObjectUrl(objectKey)
+                ?: return RemoteBundleDownloadResult.Failure(reason = "Invalid S3 Endpoint URL or Bucket")
+
+            val signed = AwsSigV4Signer.signRequest(
+                method = "GET",
+                url = url,
+                region = region,
+                accessKeyId = accessKeyId,
+                secretAccessKey = secretAccessKey,
+                payloadSha256Hex = AwsSigV4Signer.EMPTY_PAYLOAD_SHA256
+            )
+
+            val request = Request.Builder()
+                .url(url)
+                .get()
+                .header("Host", signed.host)
+                .header("x-amz-date", signed.amzDate)
+                .header("x-amz-content-sha256", signed.contentSha256)
+                .header("Authorization", signed.authorization)
+                .build()
+
+            client.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val err = resp.body?.string().orEmpty()
+                    return RemoteBundleDownloadResult.Failure(
+                        httpCode = resp.code,
+                        reason = "S3 GET HTTP ${resp.code}: ${err.take(140)}"
+                    )
+                }
+                val expectedSha = resp.header("x-amz-meta-aim-sha256").orEmpty().ifBlank { bundle.sha256 }
+                RemoteBundleIo.streamResponseBodyToFileWithSha256(resp.body, destFile, expectedSha)
+            }
+        } catch (e: IOException) {
+            RemoteBundleDownloadResult.Failure(reason = "S3 network error: ${e.message}", retryable = true)
+        } catch (t: Throwable) {
+            RemoteBundleDownloadResult.Failure(reason = "${t::class.java.simpleName}: ${t.message}")
         }
     }
 

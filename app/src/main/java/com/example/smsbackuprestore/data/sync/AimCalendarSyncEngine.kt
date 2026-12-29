@@ -260,6 +260,134 @@ class AimCalendarSyncEngine(
         }
     }
 
+    fun listDeltaBundles(
+        serverUrl: String,
+        authToken: String,
+        sourceDeviceId: String,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): RemoteBundleListResult {
+        return try {
+            val baseUrl = normalizeBaseUrl(serverUrl)
+                ?: return RemoteBundleListResult.Failure(reason = "Invalid server URL")
+            val safeDeviceId = DeviceIdValidator.sanitizeOrNull(sourceDeviceId)
+                ?: return RemoteBundleListResult.Failure(reason = "Invalid or missing Source Device ID")
+            val trimmedToken = authToken.trim()
+            if (trimmedToken.isBlank() || !isValidHeaderValue(trimmedToken)) {
+                return RemoteBundleListResult.Failure(reason = "Valid auth token is required")
+            }
+
+            val targetUrl = "$baseUrl/api/v1/bundles".toHttpUrlOrNull()
+                ?.newBuilder()
+                ?.addQueryParameter("device_id", safeDeviceId)
+                ?.build()
+                ?: return RemoteBundleListResult.Failure(reason = "Malformed bundles endpoint URL")
+
+            val reqBuilder = Request.Builder()
+                .url(targetUrl)
+                .get()
+                .header(HEADER_AUTHORIZATION, "Bearer $trimmedToken")
+                .header(HEADER_LEGACY_SECRET, trimmedToken)
+
+            for ((k, v) in extraHeaders) {
+                val cleanV = v.trim()
+                if (cleanV.isNotBlank()) {
+                    if (!isValidHeaderValue(cleanV)) {
+                        return RemoteBundleListResult.Failure(reason = "Header $k contains invalid characters")
+                    }
+                    reqBuilder.header(k, cleanV)
+                }
+            }
+
+            client.newCall(reqBuilder.build()).execute().use { resp ->
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val retryable = resp.code >= 500 || resp.code == 408 || resp.code == 429
+                    return RemoteBundleListResult.Failure(
+                        httpCode = resp.code,
+                        reason = "Receiver HTTP ${resp.code}: ${bodyStr.take(160)}",
+                        retryable = retryable
+                    )
+                }
+                val parsed = json.decodeFromString<RemoteBundleListResponse>(bodyStr)
+                val sorted = parsed.bundles
+                    .filter { RemoteBundleIo.isRecognizedBundleFileName(it.fileName) }
+                    .sortedBy { it.fileName }
+                RemoteBundleListResult.Success(
+                    deviceId = parsed.deviceId.ifBlank { safeDeviceId },
+                    bundles = sorted
+                )
+            }
+        } catch (e: IOException) {
+            RemoteBundleListResult.Failure(reason = "Network error: ${e.message}", retryable = true)
+        } catch (t: Throwable) {
+            RemoteBundleListResult.Failure(reason = "${t::class.java.simpleName}: ${t.message}")
+        }
+    }
+
+    fun downloadDeltaBundle(
+        serverUrl: String,
+        authToken: String,
+        sourceDeviceId: String,
+        bundle: RemoteBundleDescriptor,
+        destFile: File,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): RemoteBundleDownloadResult {
+        return try {
+            val baseUrl = normalizeBaseUrl(serverUrl)
+                ?: return RemoteBundleDownloadResult.Failure(reason = "Invalid server URL")
+            val safeDeviceId = DeviceIdValidator.sanitizeOrNull(sourceDeviceId)
+                ?: return RemoteBundleDownloadResult.Failure(reason = "Invalid Source Device ID")
+            if (!RemoteBundleIo.isRecognizedBundleFileName(bundle.fileName)) {
+                return RemoteBundleDownloadResult.Failure(reason = "Rejected unsafe bundle filename: ${bundle.fileName}")
+            }
+            val trimmedToken = authToken.trim()
+            if (trimmedToken.isBlank() || !isValidHeaderValue(trimmedToken)) {
+                return RemoteBundleDownloadResult.Failure(reason = "Valid auth token is required")
+            }
+
+            val targetUrl = "$baseUrl/api/v1/bundles".toHttpUrlOrNull()
+                ?.newBuilder()
+                ?.addPathSegment(safeDeviceId)
+                ?.addPathSegment(bundle.fileName)
+                ?.build()
+                ?: return RemoteBundleDownloadResult.Failure(reason = "Malformed bundle download URL")
+
+            val reqBuilder = Request.Builder()
+                .url(targetUrl)
+                .get()
+                .header(HEADER_AUTHORIZATION, "Bearer $trimmedToken")
+                .header(HEADER_LEGACY_SECRET, trimmedToken)
+
+            for ((k, v) in extraHeaders) {
+                val cleanV = v.trim()
+                if (cleanV.isNotBlank()) {
+                    if (!isValidHeaderValue(cleanV)) {
+                        return RemoteBundleDownloadResult.Failure(reason = "Header $k contains invalid characters")
+                    }
+                    reqBuilder.header(k, cleanV)
+                }
+            }
+
+            client.newCall(reqBuilder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val err = resp.body?.string().orEmpty()
+                    val retryable = resp.code >= 500 || resp.code == 408 || resp.code == 429
+                    return RemoteBundleDownloadResult.Failure(
+                        httpCode = resp.code,
+                        reason = "Receiver HTTP ${resp.code}: ${err.take(160)}",
+                        retryable = retryable
+                    )
+                }
+                val expectedSha = resp.header(HEADER_SHA256).orEmpty().ifBlank { bundle.sha256 }
+                RemoteBundleIo.streamResponseBodyToFileWithSha256(resp.body, destFile, expectedSha)
+            }
+        } catch (e: IOException) {
+            RemoteBundleDownloadResult.Failure(reason = "Network error: ${e.message}", retryable = true)
+        } catch (t: Throwable) {
+            RemoteBundleDownloadResult.Failure(reason = "${t::class.java.simpleName}: ${t.message}")
+        }
+    }
+
     internal fun normalizeBaseUrl(serverUrl: String): String? {
         var trimmed = serverUrl.trim().trimEnd('/')
         if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {

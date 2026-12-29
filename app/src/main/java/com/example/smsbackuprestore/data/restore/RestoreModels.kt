@@ -82,6 +82,8 @@ data class AudioExtractOutcome(
 data class RestoreSummary(
     val bundleId: String,
     val deviceId: String,
+    val bundlesRestored: Int = 1,
+    val bytesDownloaded: Long = 0L,
     val smsInserted: Int = 0,
     val smsSkippedDuplicate: Int = 0,
     val mmsInserted: Int = 0,
