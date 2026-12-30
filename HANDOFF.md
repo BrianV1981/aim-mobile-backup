@@ -1,6 +1,6 @@
 # A.I.M. Mobile Backup (`aim-mobile-backup`) — Engineering Handoff
 
-> **Updated:** 2026-12-30T07:19:00-05:00
+> **Updated:** 2026-12-30T08:04:00-05:00
 > **Updated by:** Antigravity (`dbc31fe1-9bbe-4e5c-830e-12009fa64969`)
 > **Priority Mission:** **CERTIFIED `A+` BY `aim-auditor` (`v0.8.1`, `11/11` Audit Findings Closed, `29/29` Issues Closed, `103/103` Tests Green)** — Ready for Optional `.aimprofile` Obtainium Release-Key Cutover on `dev-phone` / `prod-primary` & `prod-primary` Recorder Accessibility Switch
 > **Operator:** Brian (`@BrianV1981`)
@@ -40,9 +40,9 @@
 ---
 
 ## 1. PROJECT IDENTITY
-**A.I.M. Mobile Backup** (`https://github.com/BrianV1981/aim-mobile-backup`, package & internal namespace `com.aim.mobilebackup`, currently **`v0.8.1`**, **`103/103` pure-JVM + headless Robolectric SDK 34 unit tests green across 29 suites** + `:app:compileDebugAndroidTestKotlin` CI-gated, `0` Kotlin warnings, **`0` open GitHub Issues (`29/29` closed)**, published **`3.00 MB` R8-shrunk (`-dontobfuscate`) RSA-4096 v2+v3 signed GitHub Release `v0.8.1`**) is an **Apache-2.0-licensed** (`LICENSE` + `NOTICE`), sideloaded Android 14/15 sovereign 4-stream incremental delta shipper **and** Server/Cloud Restore & Cryptographic Archive Verification Engine built in 100% Kotlin and Jetpack Compose using the unified 6-theme A.I.M. Emerald Matrix design system (matching `aim-grammar` and sibling `aim-recorder`).
+**A.I.M. Mobile Backup** (`https://github.com/BrianV1981/aim-mobile-backup`, package & internal namespace `com.aim.mobilebackup`, currently **`v0.8.1`**, **certified `A+` by `aim-auditor` (`11/11` findings `AMB-001`–`AMB-011` closed, `0` open)**, **`103/103` pure-JVM + headless Robolectric SDK 34 unit tests green across 29 suites** + `:app:compileDebugAndroidTestKotlin` CI-gated, `0` Kotlin warnings, **`0` open GitHub Issues (`29/29` closed)**, published **`3.01 MB` R8-shrunk (`-dontobfuscate`) RSA-4096 v2+v3 signed GitHub Release `v0.8.1`**) is an **Apache-2.0-licensed** (`LICENSE` + `NOTICE`), sideloaded Android 14/15 sovereign 4-stream incremental delta shipper **and** Server/Cloud Restore & Cryptographic Archive Verification Engine built in 100% Kotlin and Jetpack Compose using the unified 6-theme A.I.M. Emerald Matrix design system (matching `aim-grammar` and sibling `aim-recorder`).
 
-Brian's Samsung Galaxy S23 (`dev-phone`, `83+` verified bundles on `aim-calendar`) is live on **`aim-mobile-backup v0.8.1` (`versionCode=30`, `<activity-alias>` shortcut, `SyncScheduleBootstrapReceiver`, `ArchiveVerificationCoordinator`, `.aimprofile` export/import, & `aimks1:` Keystore secrets verified intact)**, the primary production Galaxy S23 (`prod-primary`, `26+` verified bundles on `aim-calendar`) is live on **`aim-mobile-backup v0.7.2` (`versionCode=24`, `KEYSTORE_MIGRATED=True`)** + **`aim-recorder v1.1.0` (`versionCode=13`)**, and **all 5 phases (`#26 → #24 → #25 → #23 → #22`) + Pass 3 audit closeout (`#29`) are 100% complete**.
+Brian's Samsung Galaxy S23 (`dev-phone`, `83+` verified bundles on `aim-calendar`) is live on **`aim-mobile-backup v0.8.1` (`versionCode=30`, `PID 1729`, `<activity-alias>` shortcut, `SyncScheduleBootstrapReceiver`, `ArchiveVerificationCoordinator`, `.aimprofile` export/import, `BiometricLockPolicy` `ON_STOP` re-lock, & `aimks1:` Keystore secrets verified intact)**, the primary production Galaxy S23 (`prod-primary`, `26+` verified bundles on `aim-calendar`) is live on **`aim-mobile-backup v0.7.2` (`versionCode=24`, `KEYSTORE_MIGRATED=True`)** + **`aim-recorder v1.1.0` (`versionCode=13`)**, and **all 5 phases (`#26 → #24 → #25 → #23 → #22`) + Pass 3/4 `A+` audit closeout (`#29`) are 100% complete**.
 
 ### Your Knowledge Base
 - `<repo-root>/memory-wiki/index.md`
@@ -72,8 +72,11 @@ All 5 dependency-ordered S-Tier Hardening Phases (**`#26 → #24 → #25 → #23
 #### ✅ Phase 4 — COMPLETED (`v0.7.6`, Issue `#23` Closed @ `60f4190`)
 - **Delivered:** Test-only Robolectric `4.14.1` (pinned to single SDK 34 via `robolectric.properties` + GitHub Actions `~/.m2/repository/org/robolectric` cache), `androidx.work:work-testing:2.10.0`, and `androidx.compose.ui:ui-test-junit4` (`isIncludeAndroidResources = true`), `FakeHandsetTelephonyProvider` (`deleteCallCount == 0` Zero-Deletion invariant + `ShadowContentResolver` binary MMS stream suppliers), and 5 headless OS-boundary suites (`ExtractionEnginesRobolectricTest`, `AndroidHandsetRestoreTargetRobolectricTest`, `SyncConfigStoreRobolectricTest`, `BackupWorkerRobolectricTest`, `ComposeScreensRobolectricTest` `w360dp` single-line `lineCount == 1` across all 6 themes), plus production fixes for non-numeric eSIM/UUID `subscription_id` in `CallLogExtractionEngine` and unmounted-storage `Environment.isExternalStorageManager()` guards in `TalkerAcrSyncEngine`/`AndroidHandsetRestoreTarget`.
 
-#### ✅ Phase 5 Capstone — COMPLETED (`v0.8.0`, Issue `#22` Closed @ `4a2c53b`, GitHub Release `v0.8.0` Published)
+#### ✅ Phase 5 Capstone — COMPLETED (`v0.8.0`, Issue `#22` Closed @ `4a2c53b`)
 - **Delivered:** Isolated `RSA-4096` (`PKCS12`, `10,000`-day) release keystore in `~/.aim/signing/android/aim-mobile-backup/` (`Cert SHA-256`: `C7:B5:2C:DC:26:A0:67:50:B8:8C:D4:7C:E5:26:1C:B6:92:A9:B6:6E:E5:10:D9:7C:DB:2E:E1:5A:D7:B6:10:93`) + all four `AIM_KEYSTORE_*` GitHub Secrets, final-namespace `app/proguard-rules.pro` (`isMinifyEnabled = true`, `isShrinkResources = true`, `-dontobfuscate`, shrinking APK `21.7 MB → 2.99 MB` with v2+v3 signing), `distribution/obtainium-aim-mobile-backup.json` (`^aim-mobile-backup-v.*-release\.apk$`), fail-closed `apksigner`-verified `.github/workflows/release.yml`, X.509 certificate SHA-256 pinning for `com.aim.recorder` (`E2:FD:68:2E:...`) across `API 24–36` in `AimRecorderHandshakePolicy`/`AimRecorderBroadcastReceiver`, `ReleaseSupplyChainAndSignatureIpcTest`, live `dev-phone` upgrade, and published signed GitHub Release.
+
+#### ✅ Pass 3/4 Independent Audit Closeout — CERTIFIED GRADE `A+` (`v0.8.1`, Issue `#29` Closed @ `fb33585`, `thr_3a232da29bab`)
+- **Delivered:** Closed all 4 remaining findings (`AMB-008` full `git filter-repo` history scrub + `37` stale `origin/archive-fix/*` branches pruned + CI `publicRepoHygiene` guard; `AMB-009` `BiometricLockPolicy` `ON_STOP` background auto-re-lock; `AMB-010` WebDAV `409` parent `MKCOL` + `+`-safe RFC 3986 decoder; `AMB-011` `41B` `AIMENC1` AAD spec + strict `*-release.apk` Obtainium filter + clean sole signed `v0.8.1` GitHub Release). Certified **`A+` (`11/11` findings closed, `0` open, event-driven posture)** by `aim-auditor` (`b5638ce`).
 
 #### Optional Operator-Triggered Fleet Operations (Whenever Approved by Brian)
 1. **One-Time Debug → Release Key Cutover (`dev-phone` & `prod-primary`) for Obtainium Auto-Updates:**
@@ -104,12 +107,12 @@ All 5 dependency-ordered S-Tier Hardening Phases (**`#26 → #24 → #25 → #23
 ---
 
 ## 4. IMPLEMENTATION STRATEGY
-1. **Align with Operator on Turn 1** (strictly observe **YOLO Restraint Mandate** on inquiries!). Confirm which S-Tier issue (`#22–#26`), `prod-primary` recorder Accessibility switch, or legacy archive task Brian wants executed first.
+1. **Align with Operator on Turn 1** (strictly observe **YOLO Restraint Mandate** on inquiries!). Confirm whether Brian wants to execute the optional `.aimprofile` (`Same-Device Migration`) Obtainium release-APK cutover on `dev-phone` / `prod-primary`, switch `prod-primary` Accessibility to `A.I.M. Recorder`, archive legacy `Ad-Free-SMS-Backup-Restore#25`, or tackle a new feature/issue.
 2. **Wireless ADB Discovery on Windows PowerShell 5.1:** Always run `& $adb start-server; Start-Sleep -Seconds 6; & $adb mdns services; & $adb devices -l` inside a **single** shell session (non-daemon tool sessions terminate background child processes on exit, so `adb` needs a 5–8s window in the same invocation to hear mDNS broadcasts).
 3. **Strict Atomic GitOps Worktrees (`.\aim.ps1 fix <id>` → `..\..\aim.ps1 promote --yes`):**
-   - Never edit Kotlin/Gradle/res/README files directly on `main` (`memory-wiki/` and `HANDOFF.md` are exempt per `AGENTS.md` §9; `artifacts/AUDIT_AIM_MOBILE_BACKUP.md` is the living `aim-audit` desk file).
+   - Never edit Kotlin/Gradle/res/README files directly on `main` (`memory-wiki/` and `HANDOFF.md` are exempt per `AGENTS.md` §9; `aim-auditor`'s living audit report stays strictly on `aim-auditor`'s desk `~/aim-agents/aim-auditor/artifacts/AUDIT_AIM_MOBILE_BACKUP.md` — never copy it into this public repository).
    - Keep `AimBuildInfo.kt` (`VERSION_NAME` / `VERSION_CODE`) in lockstep with `app/build.gradle.kts` (`DiagnosticLogAndBuildInfoTest` enforces exact parity!).
-   - Always set `$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"` and run `.\gradlew.bat --stop` inside the worktree before `..\..\aim.ps1 promote --yes` (pass `--yes` so `promote` merges non-interactively without waiting on stdin!).
+   - Always set `$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"` and run `.\gradlew.bat --stop` inside the worktree before `..\..\aim.ps1 promote --yes` (pass `--yes` so `promote` merges non-interactively without waiting on stdin; afterwards delete any `origin/archive-fix/issue-*` branch created by `promote` so `origin/main` stays the sole public branch!).
    - Always stage the freshly built `aim-mobile-backup-v<X.Y.Z>-debug.apk` to root `app\build\outputs\apk\debug\` (removing the older versioned APK) before tearing down the worktree.
 4. **Pure-JVM / Robolectric TDD + AndroidTest Gate:**
    - Always verify `.\gradlew.bat testDebugUnitTest :app:compileDebugAndroidTestKotlin assembleDebug --console=plain` (`0` failures, `0` warnings) before committing.
@@ -180,6 +183,6 @@ All 5 dependency-ordered S-Tier Hardening Phases (**`#26 → #24 → #25 → #23
 ---
 
 ## 9. IMMEDIATE NEXT STEPS
-1. Run `.\aim.ps1 doctor`, `git status -sb`, and `gh issue list --state open` to confirm clean `main` (`v0.8.1`, all 29 issues closed including S-Tier Phases 1–5 `#26, #24, #25, #23, #22` and Audit Closeout `#29`, `origin/main` sole branch, GitHub Release `v0.8.1` published).
-2. Check active A-Mail inbox: `aim-mail inbox aim-mobile-backup --state active`.
-3. Align with Operator Brian on Turn 1 (respecting YOLO Restraint if he opens with a question!) on whether he wants to execute the optional 15-second `.aimprofile` Obtainium release-APK cutover on `dev-phone` / `prod-primary`, switch `prod-primary` Accessibility to `A.I.M. Recorder`, run a delta/closeout `aim-audit`, or archive legacy `Ad-Free-SMS-Backup-Restore#25`.
+1. Run `.\aim.ps1 doctor`, `git status -sb`, and `gh issue list --state open` to confirm clean `main` (`v0.8.1`, certified `A+` with `11/11` audit findings closed, all `29/29` issues closed, `origin/main` sole branch, GitHub Release `v0.8.1` published).
+2. Check active A-Mail inbox: `amail.exe inbox aim-mobile-backup --state active`.
+3. Align with Operator Brian on Turn 1 (respecting YOLO Restraint if he opens with a question!) on whether he wants to execute the optional 15-second `.aimprofile` Obtainium release-APK cutover on `dev-phone` / `prod-primary`, switch `prod-primary` Accessibility to `A.I.M. Recorder`, or archive legacy `Ad-Free-SMS-Backup-Restore#25`.
