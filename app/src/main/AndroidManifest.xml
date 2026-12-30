@@ -19,7 +19,7 @@
     <uses-permission android:name="android.permission.RECEIVE_MMS" />
     <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH" />
 
-    <!-- Primary fast path for scanning /storage/emulated/0/TalkerACR/All (.amr and .props JSON) -->
+    <!-- Primary fast path for scanning /storage/emulated/0/TalkerACR/All and Documents/AIMRecorder/All -->
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
@@ -28,22 +28,20 @@
         android:maxSdkVersion="32" />
 
     <application
+        android:name=".AimMobileBackupApplication"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
         android:windowSoftInputMode="adjustResize"
-        android:theme="@style/Theme.SMSBackupRestore">
+        android:theme="@style/Theme.AimMobileBackup">
         <activity
             android:name=".MainActivity"
             android:launchMode="singleTop"
             android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <!-- Play-Services-free OAuth 2.0 PKCE redirect callback -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -54,6 +52,32 @@
                     android:host="oauth2redirect" />
             </intent-filter>
         </activity>
+
+        <!--
+          Preserves pinned home-screen & dock shortcuts across in-place upgrades from <= v0.7.2
+          while presenting a single canonical launcher icon in the Android app drawer.
+        -->
+        <activity-alias
+            android:name="com.example.smsbackuprestore.MainActivity"
+            android:targetActivity=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Disable default WorkManager auto-initializer so AimMobileBackupApplication's LegacyCompatWorkerFactory runs -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
 
         <!-- Explicit handshake receiver for sibling A.I.M. Recorder (com.aim.recorder) -->
         <receiver

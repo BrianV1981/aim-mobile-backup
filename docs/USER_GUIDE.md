@@ -1,4 +1,4 @@
-# A.I.M. Mobile Backup — Sovereign User Guide (`v0.7.2`)
+# A.I.M. Mobile Backup — Sovereign User Guide (`v0.7.3`)
 
 **A.I.M. Mobile Backup** (`com.aim.mobilebackup`) is an Apache-2.0-licensed, sideloaded Android 14/15 4-stream incremental delta shipper and Server/Cloud Sovereign Restore Engine. It streams **SMS**, **raw binary MMS & unlocked 1-on-1 RCS media**, **Call Logs**, and **Call & Voice Audio** (`A.I.M. Recorder`, `Talker ACR`, `Cube ACR`, `Samsung Call`, `ACR Phone`, `Voice Recorder`, or `Custom SAF`) in small SHA-256-verified ZIP bundles without Google Play Services, cloud paywalls, or ever deleting handset data.
 
@@ -32,6 +32,7 @@ Works transparently from anywhere over cellular or remote Wi-Fi with zero open r
 ### Option C — Cloudflare Tunnel (`https://backup.yourdomain.com`), Failover & Access Zero Trust
 Ideal if you expose `aim-receiver` over HTTPS via `cloudflared` without running Tailscale on the phone.
 - **Automatic LAN → Remote Failover:** Set **Primary Receiver URL** to your Home Wi-Fi LAN (`http://192.168.4.20:8765`) and **Failover URL** to your Tailscale or Cloudflare URL. When away from home, LAN times out in 4 seconds and automatically fails over to your remote URL.
+- **CIDR Cleartext Guard & Optional TOFU TLS Pinning:** Public WAN `http://` URLs (and `https:// → http://` redirect downgrades) are rejected fail-closed before opening a socket, while RFC-1918 LAN and Tailscale `100.64.0.0/10` remain open. For self-signed HTTPS endpoints, use **Fetch & Pin Cert (TOFU)** in **Settings → Receiver** to pin the server's SPKI SHA-256 public key without installing custom root CAs.
 - **Cloudflare Access Zero Trust:** If your tunnel is gated by a Cloudflare Access policy, enter your Service Token (`CF-Access-Client-Id` and `CF-Access-Client-Secret`) under **Settings → Receiver**.
 - **CRITICAL (`100 MB` Cloudflare Edge Limit):** Cloudflare Free and Pro plans reject HTTP request bodies larger than **`100 MB`** with **`HTTP 413 Payload Too Large`**.
 - **Recommended Cloudflare Settings (`Settings → Streams`):**
@@ -102,7 +103,7 @@ adb shell appops set com.aim.mobilebackup READ_RESTRICTED_MESSAGES allow
 
 ---
 
-## 7. Sovereign Restore Engine (`v0.7.2` — Server & Cloud Pull)
+## 7. Sovereign Restore Engine (`v0.7.3` — Server & Cloud Pull)
 
 A.I.M. Mobile Backup includes a built-in, zero-deletion **Sovereign Restore Engine** (accessible from the Dashboard **Restore** button or **Settings → System → Sovereign Restore Engine**):
 

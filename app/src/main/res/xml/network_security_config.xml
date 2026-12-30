@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Defense-in-depth Android Network Security Config.
+  Note: Android's declarative <domain-config> XML cannot express IPv4/IPv6 CIDR blocks
+  (RFC-1918 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, or Tailscale CGNAT 100.64.0.0/10).
+  Cleartext HTTP to public WAN hosts (including HTTPS -> HTTP 302 redirect downgrades) is
+  rejected fail-closed at the OkHttp application + network transport layers by
+  com.aim.mobilebackup.data.sync.SovereignTransportSecurityPolicy.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

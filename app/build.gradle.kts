@@ -5,14 +5,14 @@ plugins {
 }
 
 android {
-    namespace = "com.example.smsbackuprestore"
+    namespace = "com.aim.mobilebackup"
     compileSdk = 36
     defaultConfig {
         applicationId = "com.aim.mobilebackup"
         minSdk = 24
         targetSdk = 36
-        versionCode = 24
-        versionName = "0.7.2"
+        versionCode = 25
+        versionName = "0.7.3"
     }
 
     // Reproducible F-Droid / FOSS compliance: exclude Google Play encrypted dependency metadata block.
@@ -105,6 +105,7 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.okhttp.mockwebserver)
+  testImplementation(libs.okhttp.tls)
 
   // Instrumented tests: jUnit rules and runners
   androidTestImplementation(libs.androidx.test.core)
