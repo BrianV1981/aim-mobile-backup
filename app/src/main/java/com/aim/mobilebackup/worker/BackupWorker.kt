@@ -7,6 +7,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import com.aim.mobilebackup.data.archiver.DeltaBundleBuilder
 import com.aim.mobilebackup.data.extraction.CallLogExtractionEngine
@@ -15,6 +16,7 @@ import com.aim.mobilebackup.data.extraction.MmsExtractionEngine
 import com.aim.mobilebackup.data.extraction.SmsExtractionEngine
 import com.aim.mobilebackup.data.extraction.TalkerAcrSyncEngine
 import com.aim.mobilebackup.data.model.SyncTrigger
+import com.aim.mobilebackup.data.state.DiagnosticLog
 import com.aim.mobilebackup.data.state.SyncConfigStore
 import com.aim.mobilebackup.data.sync.AimCalendarSyncEngine
 import com.aim.mobilebackup.data.sync.DeltaSyncCoordinator
@@ -31,19 +33,57 @@ class BackupWorker(
     workerParams: WorkerParameters
 ) : CoroutineWorker(appContext, workerParams) {
 
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        val cfg = SyncConfigStore(appContext).loadConfig()
+        return SyncNotificationHelper.createCatchUpForegroundInfo(
+            context = appContext,
+            deviceId = cfg.deviceId,
+            detail = "Syncing incremental delta bundles..."
+        )
+    }
+
+    private suspend fun tryPromoteToDataSyncForeground(deviceId: String, detail: String) {
+        if (!SyncNotificationHelper.hasNotificationPermission(appContext)) return
+        try {
+            setForeground(
+                SyncNotificationHelper.createCatchUpForegroundInfo(
+                    context = appContext,
+                    deviceId = deviceId,
+                    detail = detail
+                )
+            )
+        } catch (t: Throwable) {
+            // Android 12-15 background ForegroundServiceStartNotAllowedException guard:
+            // degrade gracefully to standard background execution without aborting sync.
+            DiagnosticLog.record(
+                "BackupWorker",
+                "Skipped foreground promotion (${t::class.java.simpleName}) — continuing in background"
+            )
+        }
+    }
+
     override suspend fun doWork(): Result {
         val configStore = SyncConfigStore(appContext)
         val config = configStore.loadConfig()
         val historyStore = configStore.createSyncHistoryStore()
-        val trigger = if (inputData.getString(WorkManagerHelper.KEY_SYNC_TRIGGER) == WorkManagerHelper.TRIGGER_INSTANT) {
+        val rawTrigger = inputData.getString(WorkManagerHelper.KEY_SYNC_TRIGGER)
+        val trigger = if (rawTrigger == WorkManagerHelper.TRIGGER_INSTANT) {
             SyncTrigger.INSTANT
         } else {
             SyncTrigger.SCHEDULED
         }
+        val chainDepth = inputData.getInt(WorkManagerHelper.KEY_CHAIN_DEPTH, 0).coerceAtLeast(0)
         val isContentUriWatcher = inputData.getBoolean(
             WorkManagerHelper.KEY_IS_CONTENT_URI_WATCHER,
-            trigger == SyncTrigger.INSTANT
+            trigger == SyncTrigger.INSTANT && chainDepth == 0
         )
+
+        if (chainDepth > 0) {
+            tryPromoteToDataSyncForeground(
+                deviceId = config.deviceId,
+                detail = "Catch-up drain slice #${chainDepth + 1} in progress..."
+            )
+        }
 
         val hasSmsPerm = ContextCompat.checkSelfPermission(
             appContext, Manifest.permission.READ_SMS
@@ -82,7 +122,8 @@ class BackupWorker(
                 }
             },
             planAudioBatch = { cfg, manifest -> talkerEngine.planAudioBatch(cfg, manifest) },
-            maxBatchesPerRun = 5,
+            maxBatchesPerRun = ContinuationDrainPolicy.BACKGROUND_MAX_BATCHES_PER_SLICE,
+            maxSliceDurationMs = ContinuationDrainPolicy.BACKGROUND_MAX_SLICE_DURATION_MS,
             trigger = trigger
         )
 
@@ -109,9 +150,32 @@ class BackupWorker(
             is DeltaSyncRunOutcome.Synced -> {
                 SyncNotificationHelper.cancelFailureNotification(appContext)
                 rearmInstantWatcherIfEnabled()
+                val latestConfig = configStore.loadConfig()
+                val shouldChain = ContinuationDrainPolicy.shouldEnqueueContinuation(
+                    outcome = outcome,
+                    chainDepth = chainDepth
+                )
+                if (shouldChain && latestConfig.isReadyForSync) {
+                    val nextDepth = ContinuationDrainPolicy.nextChainDepth(chainDepth)
+                    val triggerWire = if (trigger == SyncTrigger.INSTANT) {
+                        WorkManagerHelper.TRIGGER_INSTANT
+                    } else {
+                        WorkManagerHelper.TRIGGER_SCHEDULED
+                    }
+                    DiagnosticLog.record(
+                        "ContinuationDrain",
+                        "Chaining slice #$nextDepth (mmsMore=${outcome.hasMoreMms}, remainingAudio=${outcome.remainingAudioFiles})"
+                    )
+                    WorkManagerHelper.enqueueContinuationDrainSync(
+                        context = appContext,
+                        config = latestConfig,
+                        nextChainDepth = nextDepth,
+                        trigger = triggerWire
+                    )
+                }
                 Log.i(
                     TAG,
-                    "Delta sync ($trigger) ACK verified: batches=${outcome.batchesSent}, bundle=${outcome.lastReceipt.bundleId}, remainingAudio=${outcome.remainingAudioFiles}"
+                    "Delta sync ($trigger, depth=$chainDepth) ACK verified: batches=${outcome.batchesSent}, bundle=${outcome.lastReceipt.bundleId}, remainingAudio=${outcome.remainingAudioFiles}, hasMoreMms=${outcome.hasMoreMms}, chained=$shouldChain"
                 )
                 Result.success()
             }

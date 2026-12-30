@@ -237,29 +237,62 @@ fun DashboardScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    AimMatrixButton(
-                        text = when {
-                            isRunning -> "Syncing Delta..."
-                            !hasTelemetryPermissions -> "Grant Read Permissions & Sync"
-                            uiState.config.manualDefaultSmsForRcs && !isHoldingDefaultSms -> "Sync Delta (With RCS Switch)"
-                            else -> "Sync Delta Now"
-                        },
-                        onClick = {
-                            if (!hasTelemetryPermissions) {
-                                permissionLauncher.launch(requiredPermissions)
-                            } else {
-                                triggerSyncWithOptionalRcsPrompt()
-                            }
-                        },
-                        enabled = !isRunning && (!hasTelemetryPermissions || uiState.config.isReadyForSync),
-                        icon = Icons.Default.Sync,
-                        iconSize = 20.dp,
-                        shape = RoundedCornerShape(14.dp),
-                        fontSize = 15.sp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                    )
+                    if (isRunning) {
+                        val running = uiState.syncState as? DeltaSyncUiState.Running
+                        val completed = running?.batchesCompleted ?: 0
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AimMatrixButton(
+                                text = if (completed > 0) "Syncing (#${completed + 1})..." else "Syncing Delta...",
+                                onClick = {},
+                                enabled = false,
+                                icon = Icons.Default.Sync,
+                                iconSize = 18.dp,
+                                shape = RoundedCornerShape(14.dp),
+                                fontSize = 14.sp,
+                                modifier = Modifier
+                                    .weight(1.45f)
+                                    .height(52.dp)
+                            )
+                            AimMatrixOutlinedButton(
+                                text = "Cancel",
+                                onClick = { viewModel.cancelSync() },
+                                textColor = tokens.statusWarning,
+                                border = BorderStroke(1.dp, tokens.statusWarning),
+                                shape = RoundedCornerShape(14.dp),
+                                fontSize = 14.sp,
+                                modifier = Modifier
+                                    .weight(0.85f)
+                                    .height(52.dp)
+                            )
+                        }
+                    } else {
+                        AimMatrixButton(
+                            text = when {
+                                !hasTelemetryPermissions -> "Grant Read Permissions & Sync"
+                                uiState.config.manualDefaultSmsForRcs && !isHoldingDefaultSms -> "Sync Delta (With RCS Switch)"
+                                else -> "Sync Delta Now"
+                            },
+                            onClick = {
+                                if (!hasTelemetryPermissions) {
+                                    permissionLauncher.launch(requiredPermissions)
+                                } else {
+                                    triggerSyncWithOptionalRcsPrompt()
+                                }
+                            },
+                            enabled = !hasTelemetryPermissions || uiState.config.isReadyForSync,
+                            icon = Icons.Default.Sync,
+                            iconSize = 20.dp,
+                            shape = RoundedCornerShape(14.dp),
+                            fontSize = 15.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                        )
+                    }
                     val netLabel = if (uiState.config.requireUnmeteredWifi) "WI-FI ONLY" else "ANY NETWORK"
                     val periodicLabel = if (uiState.config.autoSyncEnabled) {
                         val interval = ScheduleDelayCalculator.formatIntervalLabel(uiState.config.syncIntervalMinutes)
@@ -652,11 +685,15 @@ fun DashboardScreen(
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Text(
-                                            text = "TWO-PHASE SHA-256 ACK VERIFIED",
+                                            text = if (state.cancelledByOperator) {
+                                                "PAUSED BY OPERATOR · ${state.batchesSent} BATCH(ES) COMMITTED"
+                                            } else {
+                                                "TWO-PHASE SHA-256 ACK VERIFIED"
+                                            },
                                             fontFamily = JetBrainsMonoFamily,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 11.sp,
-                                            color = tokens.statusOnline
+                                            color = if (state.cancelledByOperator) tokens.statusWarning else tokens.statusOnline
                                         )
                                     }
                                     Text(
@@ -664,8 +701,8 @@ fun DashboardScreen(
                                             "bundle=${state.bundleId}\n" +
                                             "sha256=${state.sha256Short}...\n" +
                                             "sms=${state.counts.sms}  mms=${state.counts.mms}(${state.counts.media} media)  calls=${state.counts.calls}  audio=${state.counts.audio}" +
-                                            (if (state.hasMoreMms) "\n> More MMS chunks queued — tap Sync Delta Now again" else "") +
-                                            (if (state.remainingAudioFiles > 0) "\n> ${state.remainingAudioFiles} audio files queued for next batch" else ""),
+                                            (if (state.hasMoreMms) "\n> More MMS chunks queued — tap Sync Delta Now to resume" else "") +
+                                            (if (state.remainingAudioFiles > 0) "\n> ${state.remainingAudioFiles} audio files queued for next run" else ""),
                                         fontFamily = JetBrainsMonoFamily,
                                         fontSize = 11.sp,
                                         lineHeight = 16.sp,

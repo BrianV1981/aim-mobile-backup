@@ -74,10 +74,12 @@ class DeltaSyncCoordinator(
         openMmsPartStream: (dataUri: String) -> InputStream?,
         planAudioBatch: (DeltaSyncConfig, SyncedAudioManifest) -> Pair<AudioBatchPlan, List<AudioPayloadItem>>,
         maxBatchesPerRun: Int = 5,
+        maxSliceDurationMs: Long = Long.MAX_VALUE,
+        clockMs: () -> Long = { System.currentTimeMillis() },
         trigger: SyncTrigger = SyncTrigger.MANUAL,
         onStageUpdate: (stage: String, detail: String) -> Unit = { _, _ -> }
     ): DeltaSyncRunOutcome = SyncExecutionLock.mutex.withLock {
-        val startedAtMs = System.currentTimeMillis()
+        val startedAtMs = clockMs()
         val errors = config.validationErrors()
         if (errors.isNotEmpty()) {
             val reason = errors.joinToString("; ")
@@ -273,6 +275,18 @@ class DeltaSyncCoordinator(
 
             // Continue if more MMS media chunks or TalkerACR audio files remain queued
             if (!hasMoreMms && remainingAudio <= 0) {
+                break
+            }
+
+            // Yield slice cleanly if elapsed wall-clock budget is reached so WorkManager chains
+            // the remaining backlog under a fresh 10-minute OS execution timer.
+            val elapsedSliceMs = (clockMs() - startedAtMs).coerceAtLeast(0L)
+            if (com.aim.mobilebackup.worker.ContinuationDrainPolicy.shouldYieldSliceForTimeBudget(
+                    batchesCommittedInSlice = batchesCommitted,
+                    elapsedSliceMs = elapsedSliceMs,
+                    maxSliceDurationMs = maxSliceDurationMs
+                )
+            ) {
                 break
             }
         }

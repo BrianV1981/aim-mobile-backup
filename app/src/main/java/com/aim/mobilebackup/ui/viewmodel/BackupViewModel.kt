@@ -25,8 +25,11 @@ import com.aim.mobilebackup.data.sync.DeltaSyncCoordinator
 import com.aim.mobilebackup.data.sync.DeltaSyncRunOutcome
 import com.aim.mobilebackup.data.sync.HealthCheckResult
 import com.aim.mobilebackup.data.sync.SyncDestinationFactory
+import com.aim.mobilebackup.worker.ContinuationDrainPolicy
 import com.aim.mobilebackup.worker.SyncNotificationHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,7 +52,11 @@ sealed class ReceiverHealthUiState {
 
 sealed class DeltaSyncUiState {
     object Idle : DeltaSyncUiState()
-    data class Running(val stage: String, val detail: String) : DeltaSyncUiState()
+    data class Running(
+        val stage: String,
+        val detail: String,
+        val batchesCompleted: Int = 0
+    ) : DeltaSyncUiState()
     object UpToDate : DeltaSyncUiState()
     data class Success(
         val batchesSent: Int,
@@ -58,7 +65,8 @@ sealed class DeltaSyncUiState {
         val bytesSent: Long,
         val counts: DeltaCounts,
         val remainingAudioFiles: Int,
-        val hasMoreMms: Boolean = false
+        val hasMoreMms: Boolean = false,
+        val cancelledByOperator: Boolean = false
     ) : DeltaSyncUiState()
     data class Error(val message: String) : DeltaSyncUiState()
 }
@@ -103,6 +111,10 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _uiState = MutableStateFlow(DeltaDashboardUiState())
     val uiState: StateFlow<DeltaDashboardUiState> = _uiState.asStateFlow()
+
+    private var activeSyncJob: Job? = null
+    @Volatile
+    private var cancelRequested: Boolean = false
 
     init {
         refreshTelemetry()
@@ -175,6 +187,12 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun cancelSync() {
+        if (_uiState.value.syncState !is DeltaSyncUiState.Running) return
+        cancelRequested = true
+        activeSyncJob?.cancel()
+    }
+
     fun syncDeltaNow() {
         if (_uiState.value.syncState is DeltaSyncUiState.Running) return
 
@@ -197,63 +215,149 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
             appContext, Manifest.permission.READ_CALL_LOG
         ) == PackageManager.PERMISSION_GRANTED
 
+        cancelRequested = false
         _uiState.update {
             it.copy(
                 config = config,
-                syncState = DeltaSyncUiState.Running("Starting Delta Sync", "Device: ${config.deviceId}")
+                syncState = DeltaSyncUiState.Running(
+                    stage = "Starting Delta Sync",
+                    detail = "Device: ${config.deviceId}",
+                    batchesCompleted = 0
+                )
             )
         }
 
-        viewModelScope.launch(Dispatchers.IO) {
+        activeSyncJob = viewModelScope.launch(Dispatchers.IO) {
             val stagingDir = File(appContext.cacheDir, "aim_delta_staging")
-            val outcome = try {
-                coordinator.runDeltaSync(
-                    config = config,
-                    stagingDir = stagingDir,
-                    extractSms = { sinceMs -> if (hasSmsPerm) extractionRepository.extractSmsDelta(sinceMs) else emptyFlow() },
-                    extractMms = { sinceSec -> if (hasSmsPerm) extractionRepository.extractMmsDelta(sinceSec) else emptyFlow() },
-                    extractCalls = { sinceMs -> if (hasCallPerm) extractionRepository.extractCallLogsDelta(sinceMs) else emptyFlow() },
-                    openMmsPartStream = { uri ->
-                        try {
-                            contentResolver.openInputStream(Uri.parse(uri))
-                        } catch (_: Exception) {
-                            null
+            var totalBatchesSent = 0
+            var totalBytesSent = 0L
+            var aggSms = 0
+            var aggMms = 0
+            var aggMedia = 0
+            var aggCalls = 0
+            var aggAudio = 0
+            var lastBundleId = ""
+            var lastSha256Short = ""
+            var latestRemainingAudio = 0
+            var latestHasMoreMms = false
+            var failureReason: String? = null
+
+            for (sliceDepth in 0 until ContinuationDrainPolicy.DEFAULT_MAX_CHAIN_DEPTH) {
+                if (cancelRequested) break
+
+                val sliceOutcome = try {
+                    coordinator.runDeltaSync(
+                        config = config,
+                        stagingDir = stagingDir,
+                        extractSms = { sinceMs -> if (hasSmsPerm) extractionRepository.extractSmsDelta(sinceMs) else emptyFlow() },
+                        extractMms = { sinceSec -> if (hasSmsPerm) extractionRepository.extractMmsDelta(sinceSec) else emptyFlow() },
+                        extractCalls = { sinceMs -> if (hasCallPerm) extractionRepository.extractCallLogsDelta(sinceMs) else emptyFlow() },
+                        openMmsPartStream = { uri ->
+                            try {
+                                contentResolver.openInputStream(Uri.parse(uri))
+                            } catch (_: Exception) {
+                                null
+                            }
+                        },
+                        planAudioBatch = { cfg, manifest -> talkerEngine.planAudioBatch(cfg, manifest) },
+                        maxBatchesPerRun = ContinuationDrainPolicy.MANUAL_MAX_BATCHES_PER_SLICE,
+                        trigger = SyncTrigger.MANUAL,
+                        onStageUpdate = { stage, detail ->
+                            val prefix = if (totalBatchesSent > 0) "[Batch #${totalBatchesSent + 1}+] " else ""
+                            _uiState.update { state ->
+                                state.copy(
+                                    syncState = DeltaSyncUiState.Running(
+                                        stage = "$prefix$stage",
+                                        detail = detail,
+                                        batchesCompleted = totalBatchesSent
+                                    )
+                                )
+                            }
                         }
-                    },
-                    planAudioBatch = { cfg, manifest -> talkerEngine.planAudioBatch(cfg, manifest) },
-                    maxBatchesPerRun = 5,
-                    trigger = SyncTrigger.MANUAL,
-                    onStageUpdate = { stage, detail ->
-                        _uiState.update { state ->
-                            state.copy(syncState = DeltaSyncUiState.Running(stage, detail))
+                    )
+                } catch (_: CancellationException) {
+                    cancelRequested = true
+                    break
+                } catch (e: Exception) {
+                    DeltaSyncRunOutcome.Failed(
+                        reason = e.localizedMessage ?: "Unexpected sync failure",
+                        retryable = true
+                    )
+                }
+
+                when (sliceOutcome) {
+                    is DeltaSyncRunOutcome.UpToDate -> {
+                        latestHasMoreMms = false
+                        latestRemainingAudio = 0
+                        break
+                    }
+                    is DeltaSyncRunOutcome.Synced -> {
+                        totalBatchesSent += sliceOutcome.batchesSent
+                        totalBytesSent += sliceOutcome.totalBytesSent
+                        aggSms += sliceOutcome.totalCounts.sms
+                        aggMms += sliceOutcome.totalCounts.mms
+                        aggMedia += sliceOutcome.totalCounts.media
+                        aggCalls += sliceOutcome.totalCounts.calls
+                        aggAudio += sliceOutcome.totalCounts.audio
+                        lastBundleId = sliceOutcome.lastReceipt.bundleId
+                        lastSha256Short = sliceOutcome.lastReceipt.sha256.take(12)
+                        latestRemainingAudio = sliceOutcome.remainingAudioFiles
+                        latestHasMoreMms = sliceOutcome.hasMoreMms
+
+                        if (!cancelRequested &&
+                            ContinuationDrainPolicy.shouldEnqueueContinuation(sliceOutcome, sliceDepth)
+                        ) {
+                            val progressSummary = ContinuationDrainPolicy.formatDrainProgressSummary(
+                                totalBatchesSent = totalBatchesSent,
+                                remainingAudioFiles = latestRemainingAudio,
+                                hasMoreMms = latestHasMoreMms
+                            )
+                            _uiState.update { state ->
+                                state.copy(
+                                    syncState = DeltaSyncUiState.Running(
+                                        stage = "Draining Multi-Batch Catch-Up",
+                                        detail = progressSummary,
+                                        batchesCompleted = totalBatchesSent
+                                    )
+                                )
+                            }
+                        } else {
+                            break
                         }
                     }
-                )
-            } catch (e: Exception) {
-                DeltaSyncRunOutcome.Failed(
-                    reason = e.localizedMessage ?: "Unexpected sync failure",
-                    retryable = true
-                )
+                    is DeltaSyncRunOutcome.Failed -> {
+                        failureReason = sliceOutcome.reason
+                        break
+                    }
+                }
             }
 
-            val nextSyncState = when (outcome) {
-                is DeltaSyncRunOutcome.UpToDate -> {
+            val nextSyncState = when {
+                failureReason != null -> DeltaSyncUiState.Error(failureReason)
+                totalBatchesSent > 0 -> {
+                    SyncNotificationHelper.cancelFailureNotification(appContext)
+                    DeltaSyncUiState.Success(
+                        batchesSent = totalBatchesSent,
+                        bundleId = lastBundleId,
+                        sha256Short = lastSha256Short,
+                        bytesSent = totalBytesSent,
+                        counts = DeltaCounts(
+                            sms = aggSms,
+                            mms = aggMms,
+                            media = aggMedia,
+                            calls = aggCalls,
+                            audio = aggAudio
+                        ),
+                        remainingAudioFiles = latestRemainingAudio,
+                        hasMoreMms = latestHasMoreMms,
+                        cancelledByOperator = cancelRequested
+                    )
+                }
+                cancelRequested -> DeltaSyncUiState.Idle
+                else -> {
                     SyncNotificationHelper.cancelFailureNotification(appContext)
                     DeltaSyncUiState.UpToDate
                 }
-                is DeltaSyncRunOutcome.Synced -> {
-                    SyncNotificationHelper.cancelFailureNotification(appContext)
-                    DeltaSyncUiState.Success(
-                        batchesSent = outcome.batchesSent,
-                        bundleId = outcome.lastReceipt.bundleId,
-                        sha256Short = outcome.lastReceipt.sha256.take(12),
-                        bytesSent = outcome.totalBytesSent,
-                        counts = outcome.totalCounts,
-                        remainingAudioFiles = outcome.remainingAudioFiles,
-                        hasMoreMms = outcome.hasMoreMms
-                    )
-                }
-                is DeltaSyncRunOutcome.Failed -> DeltaSyncUiState.Error(outcome.reason)
             }
 
             _uiState.update { it.copy(syncState = nextSyncState) }

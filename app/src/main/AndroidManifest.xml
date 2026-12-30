@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <!-- Required solely for optional temporary ROLE_SMS eligibility to read Restricted RCS rows -->
     <uses-permission android:name="android.permission.SEND_SMS" />
@@ -87,6 +90,22 @@
                 <action android:name="com.aim.recorder.ACTION_RECORDING_FINALIZED" />
             </intent-filter>
         </receiver>
+
+        <!-- Re-arms periodic schedules and ContentUriTrigger instant watchers across reboots and APK upgrades -->
+        <receiver
+            android:name=".worker.SyncScheduleBootstrapReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Required on Android 14+ (targetSdk = 36) when WorkManager promotes multi-batch catch-up drains -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
 
         <!-- Minimal no-op ROLE_SMS eligibility stubs for optional Manual Restricted RCS Sync -->
         <activity

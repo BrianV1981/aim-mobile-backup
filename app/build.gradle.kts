@@ -11,8 +11,8 @@ android {
         applicationId = "com.aim.mobilebackup"
         minSdk = 24
         targetSdk = 36
-        versionCode = 25
-        versionName = "0.7.3"
+        versionCode = 26
+        versionName = "0.7.4"
     }
 
     // Reproducible F-Droid / FOSS compliance: exclude Google Play encrypted dependency metadata block.

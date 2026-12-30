@@ -1,4 +1,4 @@
-# A.I.M. Mobile Backup — Sovereign User Guide (`v0.7.3`)
+# A.I.M. Mobile Backup — Sovereign User Guide (`v0.7.4`)
 
 **A.I.M. Mobile Backup** (`com.aim.mobilebackup`) is an Apache-2.0-licensed, sideloaded Android 14/15 4-stream incremental delta shipper and Server/Cloud Sovereign Restore Engine. It streams **SMS**, **raw binary MMS & unlocked 1-on-1 RCS media**, **Call Logs**, and **Call & Voice Audio** (`A.I.M. Recorder`, `Talker ACR`, `Cube ACR`, `Samsung Call`, `ACR Phone`, `Voice Recorder`, or `Custom SAF`) in small SHA-256-verified ZIP bundles without Google Play Services, cloud paywalls, or ever deleting handset data.
 
@@ -87,6 +87,7 @@ adb shell appops set com.aim.mobilebackup READ_RESTRICTED_MESSAGES allow
 ## 5. Instant Event-Driven Auto-Upload, Custom Schedule & Samsung Reliability
 
 - **Instant Auto-Upload (New Call / Text / Recording Trigger):** Enable **Upload on New Call or Text** in **Settings → Schedule**. Uses Android's OS-backed `WorkManager` `ContentUriTrigger` watching `Telephony.Sms`, `Telephony.Mms` (including unlocked RCS), and `CallLog.Calls` with a configurable debounce (`15s` / `30s` / `60s`, default `30s` so call recorders finish writing audio/sidecars and rapid texts coalesce into one ZIP), paired with `A.I.M. Recorder`'s instant finalization handshake.
+- **Self-Chaining Multi-Batch Catch-Up & Reboot Continuity (`v0.7.4`):** Large Day-1 or post-travel backlogs (`1 GB–10 GB+` MMS video or thousands of recordings) automatically split into 3-batch / 3-minute slices (`aim_delta_sync_continuation_drain`) so background jobs never hit Android 15's 10-minute `JobScheduler` timeout, while manual Dashboard syncs drain continuously with a live **Cancel** button. Schedules and instant watchers automatically re-arm on `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED`.
 - **Custom Schedule:** Pick any preset (`15m`, `1h`, `3h`, `6h`, `24h`) or select **Custom** for any arbitrary interval (`>= 15 min` up to `7 days`), plus an optional 24-hour **Preferred Start Time (`HH:mm`)** to align WorkManager's initial run to a specific local clock time (e.g., `22:30`).
 - **Samsung One UI Deep Sleep & Failure Alerts:**
   1. Open **Settings → Schedule → Background Reliability Guardrails**.
@@ -103,7 +104,7 @@ adb shell appops set com.aim.mobilebackup READ_RESTRICTED_MESSAGES allow
 
 ---
 
-## 7. Sovereign Restore Engine (`v0.7.3` — Server & Cloud Pull)
+## 7. Sovereign Restore Engine (`v0.7.4` — Server & Cloud Pull)
 
 A.I.M. Mobile Backup includes a built-in, zero-deletion **Sovereign Restore Engine** (accessible from the Dashboard **Restore** button or **Settings → System → Sovereign Restore Engine**):
 
