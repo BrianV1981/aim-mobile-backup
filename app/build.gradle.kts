@@ -11,8 +11,8 @@ android {
         applicationId = "com.aim.mobilebackup"
         minSdk = 24
         targetSdk = 36
-        versionCode = 27
-        versionName = "0.7.5"
+        versionCode = 28
+        versionName = "0.7.6"
     }
 
     // Reproducible F-Droid / FOSS compliance: exclude Google Play encrypted dependency metadata block.
@@ -49,6 +49,17 @@ android {
       aidl = false
       buildConfig = false
       shaders = false
+    }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+            all {
+                it.maxHeapSize = "2048m"
+                it.systemProperty("robolectric.logging.enabled", "false")
+            }
+        }
     }
 
     packaging {
@@ -101,11 +112,17 @@ dependencies {
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   debugImplementation(libs.androidx.compose.ui.test.manifest)
 
-  // Local tests: jUnit, coroutines, MockWebServer
+  // Local tests: jUnit, coroutines, MockWebServer, headless Robolectric + WorkManager + Compose UI
+  testImplementation(composeBom)
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.okhttp.mockwebserver)
   testImplementation(libs.okhttp.tls)
+  testImplementation(libs.robolectric)
+  testImplementation(libs.androidx.test.core)
+  testImplementation(libs.androidx.test.ext.junit)
+  testImplementation(libs.androidx.work.testing)
+  testImplementation(libs.androidx.compose.ui.test.junit4)
 
   // Instrumented tests: jUnit rules and runners
   androidTestImplementation(libs.androidx.test.core)

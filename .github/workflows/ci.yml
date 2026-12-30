@@ -35,6 +35,14 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Cache Robolectric Android SDK 34 Runtime
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-sdk34-${{ hashFiles('gradle/libs.versions.toml', 'app/src/test/resources/robolectric.properties') }}
+          restore-keys: |
+            robolectric-sdk34-
+
       - name: Ensure Gradle wrapper is executable
         run: chmod +x ./gradlew
 

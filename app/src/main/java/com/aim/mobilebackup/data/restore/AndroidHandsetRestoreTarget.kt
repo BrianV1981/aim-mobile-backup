@@ -38,7 +38,11 @@ class AndroidHandsetRestoreTarget(
 
     private val audioOutputRoot: File by lazy {
         val canUseSharedDocuments = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
+            try {
+                Environment.isExternalStorageManager()
+            } catch (_: Exception) {
+                false
+            }
         } else {
             ContextCompat.checkSelfPermission(
                 context,

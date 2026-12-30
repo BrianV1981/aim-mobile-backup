@@ -68,13 +68,14 @@ class CallLogExtractionEngine(private val contentResolver: ContentResolver) {
                 val presentation = if (presentationIdx != -1) c.getInt(presentationIdx) else 1
                 val name = if (nameIdx != -1) c.getString(nameIdx) else null
 
-                val subId = if (subIdIdx != -1) {
-                    c.getInt(subIdIdx)
-                } else if (phoneAccountIdIdx != -1) {
-                    c.getString(phoneAccountIdIdx)?.toIntOrNull() ?: -1
-                } else {
-                    -1
-                }
+                val subId = runCatching {
+                    val raw = when {
+                        subIdIdx != -1 -> c.getString(subIdIdx)
+                        phoneAccountIdIdx != -1 -> c.getString(phoneAccountIdIdx)
+                        else -> null
+                    }
+                    raw?.trim()?.toIntOrNull() ?: -1
+                }.getOrDefault(-1)
 
                 emit(
                     CallLogEntry(

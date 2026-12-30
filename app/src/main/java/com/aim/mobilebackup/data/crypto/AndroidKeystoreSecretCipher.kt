@@ -14,7 +14,20 @@ object AndroidKeystoreSecretCipher {
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     private const val KEY_ALIAS = "aim_mobile_backup_at_rest_v1"
 
+    @Volatile
+    private var testCodecOverride: AtRestSecretCodec? = null
+
+    /**
+     * Test-only hook allowing headless JVM/Robolectric suites (where the hardware
+     * AndroidKeyStore JCA provider is absent) to supply a pure-JVM AES-256-GCM codec
+     * without weakening production fail-closed hardware Keystore enforcement.
+     */
+    fun setTestCodecOverride(codec: AtRestSecretCodec?) {
+        testCodecOverride = codec
+    }
+
     fun createCodec(): AtRestSecretCodec {
+        testCodecOverride?.let { return it }
         return AtRestSecretCodec(
             JvmAesGcmSecretCipher { getOrCreateSecretKey() }
         )
