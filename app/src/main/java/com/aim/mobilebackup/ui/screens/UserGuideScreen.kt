@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aim.mobilebackup.AimBuildInfo
 import com.aim.mobilebackup.rcs.RcsRoleHelper
+import com.aim.mobilebackup.worker.AimRecorderHandshakePolicy
 import com.aim.mobilebackup.ui.components.AimGlassCard
 import com.aim.mobilebackup.ui.components.AimMatrixOutlinedButton
 import com.aim.mobilebackup.ui.components.AimSectionLabel
@@ -204,12 +205,31 @@ fun UserGuideScreen(
                     )
                 }
 
-                AimSectionLabel("7 · Sovereign Restore Engine (v${AimBuildInfo.VERSION_NAME})")
+                AimSectionLabel("7 · Sovereign Restore & Archive Scrub (v${AimBuildInfo.VERSION_NAME})")
                 AimGlassCard {
                     GuideBodyText(
-                        "• Server & Cloud Pull: Open Restore from the Dashboard or Settings -> System to list and replay chronological delta bundles straight from your A.I.M. Receiver, WebDAV, S3/R2, Google Drive, Dropbox, or OneDrive — streaming 1 bundle at a time and wiping temp files immediately.\n" +
+                        "• Server & Cloud Pull + Deep Scrub: Open Restore from the Dashboard or Settings -> System to audit or deep-scrub remote archives (outer SHA-256, AIMENC1 AES-256-GCM tags, ZIP CRC-32, XML & media parity) or replay chronological delta bundles straight from your A.I.M. Receiver, WebDAV, S3/R2, Google Drive, Dropbox, or OneDrive.\n" +
                             "• Zero-Deletion & Duplicate-Safe: Existing messages, calls, and audio are never deleted or overwritten; overlapping delta bundles deduplicate automatically (with Offline Local File mode available for USB restores).\n" +
                             "• Temporary SMS Role: Grant Default SMS in 1 tap before restoring SMS/MMS, then tap the amber banner right after to return to Google/Samsung Messages."
+                    )
+                }
+
+                AimSectionLabel("8 · Release Fingerprint & Obtainium Continuity")
+                AimGlassCard {
+                    GuideBodyText(
+                        "Official release APKs are R8-shrunk (-dontobfuscate), stripped of Play Store dependenciesInfo metadata, and signed with a persistent RSA-4096 certificate for Obtainium in-place upgrades and cryptographic A.I.M. Recorder IPC pinning:"
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    GuideCodeBox(AimRecorderHandshakePolicy.AIM_MOBILE_BACKUP_CERT_FINGERPRINT_COLON)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    CopyCommandButton(
+                        label = "Copy Release Cert SHA-256",
+                        onClick = {
+                            copyCommand(
+                                "Release Cert SHA-256",
+                                AimRecorderHandshakePolicy.AIM_MOBILE_BACKUP_CERT_FINGERPRINT_COLON
+                            )
+                        }
                     )
                 }
 

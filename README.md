@@ -1,7 +1,7 @@
-# A.I.M. Mobile Backup (`com.aim.mobilebackup`) — `v0.7.2`
+# A.I.M. Mobile Backup (`com.aim.mobilebackup`) — `v0.8.0`
 
 <p align="center">
-  <img src="./docs/assets/aim-mobile-backup-hero.png" alt="A.I.M. Mobile Backup v0.7.2 — Sovereign Android 14/15 4-Stream Incremental Delta Shipper & Server/Cloud Restore Engine" width="100%" />
+  <img src="./docs/assets/aim-mobile-backup-hero.png" alt="A.I.M. Mobile Backup v0.8.0 — Sovereign Android 14/15 4-Stream Incremental Delta Shipper & Server/Cloud Restore Engine" width="100%" />
 </p>
 
 <p align="center">
@@ -34,7 +34,7 @@
 
 Consumer Android backup apps dump **12–36+ GB monolithic XML snapshots** stuffed with 33%-bloated Base64 photos onto your internal storage every night, break on Android 14/15 **Restricted 1-on-1 RCS** messages, couple background jobs to Google Play Services, and ignore call recordings—while Play Store call recorders charge `$10–$240/yr` to sync narrowband `8 kHz .amr` files to proprietary clouds. **A.I.M. Mobile Backup replaces both with deterministic, cryptographic open infrastructure:**
 
-| Capability | A.I.M. Mobile Backup `v0.7.2` (Apache-2.0) | Legacy XML Backup Apps (Play Store) | Paid Recorder Cloud SaaS |
+| Capability | A.I.M. Mobile Backup `v0.8.0` (Apache-2.0) | Legacy XML Backup Apps (Play Store) | Paid Recorder Cloud SaaS |
 |---|---|---|---|
 | **Daily Backup Footprint** | **`~5–30 MB/day` incremental Delta ZIPs** (`0 B` transmitted when idle; reclaimed **`36.80 GB`** on a production Galaxy S23) | `10–36+ GB` repeated full XML + Base64 media dumps | Audio only (`$10–$240/yr` storage tiers) |
 | **Binary MMS & Video Handling** | **Raw binary `media/*` streaming** (`has_base64=False`, `O(1)` heap, `80 MB` automatic ZIP chunking) | Base64 inside giant XML (OOM crashes & `33%` size inflation) | None |
@@ -128,7 +128,7 @@ Pair with sibling **[`aim-recorder`](https://github.com/BrianV1981/aim-recorder)
   1. aim-recorder finalizes AAC-LC .m4a / Opus .ogg / lossless .flac
      + Schema v2.1 .props/<stem>.json & .props/media/*.jpg bookmark photos
      ──► broadcasts com.aim.recorder.ACTION_RECORDING_FINALIZED
-  2. aim-mobile-backup verifies OS sender package (API 34+ sentFromPackage)
+  2. aim-mobile-backup verifies OS sender package (API 34+ sentFromPackage) + RSA-4096 X.509 certificate SHA-256 pinning (API 24-36)
      ──► packages unsynced audio + SMS/MMS/Call deltas into delta_<device>_<UTC>.zip
      ──► ships POST /api/v1/delta (LAN :8765 or 4s failover to Tailscale/Cloudflare)
   3. aim-calendar verifies SHA-256, unpacks conversations/delta_inbox/<device_id>/,
@@ -211,11 +211,16 @@ delta_prod-primary_20261228T223012Z.zip
 ## Install & Quickstart
 
 ### Option A — GitHub Releases & Obtainium (Recommended)
-1. Download `aim-mobile-backup-v0.7.2-*.apk` from **[GitHub Releases](https://github.com/BrianV1981/aim-mobile-backup/releases)** and verify its digest against `SHA256SUMS.txt`.
-2. **Automatic Updates via [Obtainium](https://github.com/ImranR98/Obtainium):** Point Obtainium to `https://github.com/BrianV1981/aim-mobile-backup`.
+1. Download `aim-mobile-backup-v0.8.0-release.apk` from **[GitHub Releases](https://github.com/BrianV1981/aim-mobile-backup/releases)** and verify both its `SHA256SUMS.txt` digest and its **RSA-4096 APK Signing Certificate SHA-256 Fingerprint**:
+   - **Signing Cert SHA-256:** `C7:B5:2C:DC:26:A0:67:50:B8:8C:D4:7C:E5:26:1C:B6:92:A9:B6:6E:E5:10:D9:7C:DB:2E:E1:5A:D7:B6:10:93`
+   ```bash
+   sha256sum -c SHA256SUMS.txt
+   apksigner verify --print-certs aim-mobile-backup-v0.8.0-release.apk
+   ```
+2. **Automatic Updates via [Obtainium](https://github.com/ImranR98/Obtainium):** Import **[`distribution/obtainium-aim-mobile-backup.json`](./distribution/obtainium-aim-mobile-backup.json)** (or point Obtainium to `https://github.com/BrianV1981/aim-mobile-backup` with APK filter regex `^aim-mobile-backup-v(?!.*unsigned).*\.apk$`).
 3. **Optional One-Time ADB Guardrails (Encrypted RCS + Samsung One UI Background Reliability):**
    ```bash
-   adb install -r aim-mobile-backup-v0.7.2-debug.apk
+   adb install -r aim-mobile-backup-v0.8.0-release.apk
    adb shell appops set com.aim.mobilebackup READ_RESTRICTED_MESSAGES allow
    adb shell appops set com.aim.mobilebackup MANAGE_EXTERNAL_STORAGE allow
    adb shell dumpsys deviceidle whitelist +com.aim.mobilebackup
@@ -223,8 +228,8 @@ delta_prod-primary_20261228T223012Z.zip
 
 ### Option B — Build & Verify From Source (JDK 17)
 ```bash
-# Run all 73 pure-JVM unit tests (20 suites), compile AndroidTest suite, and assemble APKs
-./gradlew testDebugUnitTest :app:compileDebugAndroidTestKotlin assembleDebug --console=plain
+# Run all 100 pure-JVM + headless Robolectric SDK 34 tests (29 suites), compile AndroidTest, and assemble APKs
+./gradlew testDebugUnitTest :app:compileDebugAndroidTestKotlin assembleDebug assembleRelease --console=plain
 ```
 
 ---

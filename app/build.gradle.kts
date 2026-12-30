@@ -11,8 +11,8 @@ android {
         applicationId = "com.aim.mobilebackup"
         minSdk = 24
         targetSdk = 36
-        versionCode = 28
-        versionName = "0.7.6"
+        versionCode = 29
+        versionName = "0.8.0"
     }
 
     // Reproducible F-Droid / FOSS compliance: exclude Google Play encrypted dependency metadata block.
@@ -21,6 +21,7 @@ android {
         includeInBundle = false
     }
 
+    val requireReleaseSigning = System.getenv("AIM_REQUIRE_RELEASE_SIGNING") == "true"
     val releaseKeystorePath = System.getenv("AIM_KEYSTORE_PATH")
     if (!releaseKeystorePath.isNullOrBlank() && file(releaseKeystorePath).exists()) {
         signingConfigs {
@@ -29,13 +30,18 @@ android {
                 storePassword = System.getenv("AIM_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("AIM_KEY_ALIAS")
                 keyPassword = System.getenv("AIM_KEY_PASSWORD")
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
+    } else if (requireReleaseSigning) {
+        throw GradleException("AIM_REQUIRE_RELEASE_SIGNING=true, but AIM_KEYSTORE_PATH is missing or unreadable.")
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfigs.findByName("release")?.let { signingConfig = it }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
