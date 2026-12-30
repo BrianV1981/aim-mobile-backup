@@ -105,6 +105,27 @@ class WatermarkStore(private val stateDir: File) {
         if (audioManifestFile.exists()) audioManifestFile.delete()
     }
 
+    /**
+     * Atomically restores stream watermarks and synced audio deduplication state from a verified
+     * Same-Device Migration `.aimprofile` (used during signing-key cutovers or handset replacements).
+     */
+    @Synchronized
+    fun restoreMigrationState(
+        watermarks: SyncWatermarks,
+        audioManifest: SyncedAudioManifest
+    ) {
+        writeAtomically(
+            audioManifestFile,
+            json.encodeToString(
+                SyncedAudioManifest(
+                    schemaVersion = audioManifest.schemaVersion.ifBlank { "1.0" },
+                    entries = audioManifest.entries
+                )
+            )
+        )
+        writeAtomically(watermarksFile, json.encodeToString(watermarks))
+    }
+
     private fun writeAtomically(target: File, content: String) {
         if (!stateDir.exists()) {
             stateDir.mkdirs()

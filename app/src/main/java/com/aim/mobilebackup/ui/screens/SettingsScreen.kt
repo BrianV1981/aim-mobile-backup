@@ -94,9 +94,13 @@ import com.aim.mobilebackup.data.model.DeltaSyncConfig
 import com.aim.mobilebackup.data.model.DeviceIdValidator
 import com.aim.mobilebackup.data.model.SyncDestinationType
 import com.aim.mobilebackup.data.state.DiagnosticLog
+import com.aim.mobilebackup.data.state.PortableProfileCodec
+import com.aim.mobilebackup.data.state.PortableProfileExportMode
 import com.aim.mobilebackup.data.state.SyncConfigStore
 import com.aim.mobilebackup.data.sync.SovereignTransportSecurityPolicy
 import com.aim.mobilebackup.rcs.RcsRoleHelper
+import java.io.File
+import java.io.FileOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -161,6 +165,15 @@ fun SettingsScreen(
     var tlsProbeSummary by remember { mutableStateOf("") }
     val oauthRevision by OAuthCallbackHandler.authRevision.collectAsState()
     var showResetDialog by remember { mutableStateOf(false) }
+    var showExportProfileDialog by remember { mutableStateOf(false) }
+    var exportProfileMode by remember { mutableStateOf(PortableProfileExportMode.FLEET_TEMPLATE) }
+    var exportProfilePassphrase by remember { mutableStateOf("") }
+    var showExportProfilePass by remember { mutableStateOf(false) }
+    var pendingImportProfileUri by remember { mutableStateOf<Uri?>(null) }
+    var importProfilePassphrase by remember { mutableStateOf("") }
+    var showImportProfilePass by remember { mutableStateOf(false) }
+    var importRestoreSameDeviceState by remember { mutableStateOf(true) }
+    var profileBusy by remember { mutableStateOf(false) }
     var storageStatus by remember {
         mutableStateOf(talkerEngine.inspectStorageStatus(config.talkerSafTreeUri, config.enabledAudioSources))
     }
@@ -252,6 +265,70 @@ fun SettingsScreen(
                 // Best effort persist
             }
             persistConfig(config.copy(talkerSafTreeUri = uri.toString()))
+        }
+    }
+
+    val createProfileDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { destUri: Uri? ->
+        if (destUri == null) return@rememberLauncherForActivityResult
+        val pass = exportProfilePassphrase
+        val mode = exportProfileMode
+        exportProfilePassphrase = ""
+        profileBusy = true
+        coroutineScope.launch {
+            val workDir = File(context.cacheDir, "aim_profile_work")
+            val tempOut = File(workDir, "export_${System.currentTimeMillis()}.aimprofile")
+            val exportRes = withContext(Dispatchers.IO) {
+                runCatching {
+                    val payload = PortableProfileCodec.prepareExportPayload(
+                        config = config,
+                        mode = mode,
+                        watermarkStore = watermarkStore,
+                        oauthTokenStore = oauthTokenStore,
+                        appVersion = com.aim.mobilebackup.AimBuildInfo.resolveVersionName(context)
+                    )
+                    PortableProfileCodec.exportEncryptedProfile(
+                        payload = payload,
+                        outputFile = tempOut,
+                        passphrase = pass,
+                        tempWorkDir = workDir
+                    )
+                    val outStream = context.contentResolver.openOutputStream(destUri)
+                        ?: throw IllegalStateException("Unable to open output stream for .aimprofile")
+                    outStream.use { os ->
+                        tempOut.inputStream().use { input -> input.copyTo(os) }
+                    }
+                    payload.exportMode
+                }.also {
+                    if (tempOut.exists()) tempOut.delete()
+                }
+            }
+            profileBusy = false
+            exportRes.onSuccess { savedMode ->
+                val modeMsg = if (savedMode == PortableProfileExportMode.FLEET_TEMPLATE) {
+                    "Encrypted Fleet Template exported (Device ID stripped)"
+                } else {
+                    "Encrypted Same-Device Migration profile exported"
+                }
+                Toast.makeText(context, modeMsg, Toast.LENGTH_LONG).show()
+            }.onFailure { err ->
+                Toast.makeText(
+                    context,
+                    "Profile export failed: ${err.message ?: err::class.java.simpleName}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    val openProfileDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { srcUri: Uri? ->
+        if (srcUri != null) {
+            importProfilePassphrase = ""
+            importRestoreSameDeviceState = true
+            pendingImportProfileUri = srcUri
         }
     }
 
@@ -2188,6 +2265,68 @@ fun SettingsScreen(
                                 )
                             }
 
+                            // 2b. Encrypted Portable Setup & Migration Profile (.aimprofile)
+                            AimSectionLabel("Portable Fleet & Migration Profile")
+                            AimGlassCard {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "AIMENC1 Setup Profile (.aimprofile)",
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        color = tokens.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    AimInfoBubble(
+                                        title = "AIMENC1 Portable Profiles & Device ID Guard",
+                                        body = "Wraps receiver/cloud credentials, TLS pins, schedule, and theme in an AES-256-GCM (PBKDF2 210k) .aimprofile file.\n\n• Fleet Template (Default): Strips Device ID and watermarks so onboarding a new phone can NEVER accidentally impersonate prod-primary.\n• Same-Device Migration: Bundles Device ID, watermarks, synced_audio_manifest.json, and OAuth tokens for 15-second signing-key cutovers or same-slug phone swaps."
+                                    )
+                                    AimMonospacePill(
+                                        text = "AES-256",
+                                        accentColor = tokens.accent
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Export an encrypted Fleet Template (strips Device ID) or a Same-Device Migration snapshot (includes watermarks & audio manifest).",
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 12.sp,
+                                    color = tokens.textSecondary
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    AimMatrixButton(
+                                        text = "Export Profile",
+                                        onClick = {
+                                            exportProfileMode = PortableProfileExportMode.FLEET_TEMPLATE
+                                            exportProfilePassphrase = ""
+                                            showExportProfileDialog = true
+                                        },
+                                        enabled = !profileBusy,
+                                        fontSize = 12.sp,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    AimMatrixOutlinedButton(
+                                        text = "Import Profile",
+                                        onClick = { openProfileDocumentLauncher.launch(arrayOf("*/*")) },
+                                        enabled = !profileBusy,
+                                        fontSize = 12.sp,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+
                             // 3. Security & Diagnostics
                             AimSectionLabel("Security & Diagnostics")
                             AimGlassCard {
@@ -2248,6 +2387,215 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showExportProfileDialog) {
+        val passValid = exportProfilePassphrase.length >= PortableProfileCodec.MIN_PASSPHRASE_LENGTH
+        AlertDialog(
+            onDismissRequest = { showExportProfileDialog = false },
+            containerColor = tokens.card,
+            titleContentColor = tokens.textPrimary,
+            textContentColor = tokens.textSecondary,
+            title = { Text("Export Encrypted .aimprofile", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AimMatrixChip(
+                            label = "Fleet Template",
+                            selected = exportProfileMode == PortableProfileExportMode.FLEET_TEMPLATE,
+                            onClick = { exportProfileMode = PortableProfileExportMode.FLEET_TEMPLATE },
+                            modifier = Modifier.weight(1f)
+                        )
+                        AimMatrixChip(
+                            label = "Same-Device",
+                            selected = exportProfileMode == PortableProfileExportMode.SAME_DEVICE_MIGRATION,
+                            onClick = { exportProfileMode = PortableProfileExportMode.SAME_DEVICE_MIGRATION },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Text(
+                        text = if (exportProfileMode == PortableProfileExportMode.FLEET_TEMPLATE) {
+                            "Fleet Template (Safe Default): Exports endpoints, secrets, TLS pin, and schedule while stripping Device ID = \"\" and watermarks so a new phone cannot collide with prod-primary."
+                        } else {
+                            "Same-Device Migration: Includes Device ID '${config.deviceId.ifBlank { "unset" }}', stream watermarks, synced_audio_manifest.json, and OAuth tokens for release-key cutovers."
+                        },
+                        fontFamily = InterFontFamily,
+                        fontSize = 12.sp,
+                        color = if (exportProfileMode == PortableProfileExportMode.FLEET_TEMPLATE) tokens.textSecondary else tokens.statusWarning
+                    )
+                    OutlinedTextField(
+                        value = exportProfilePassphrase,
+                        onValueChange = { exportProfilePassphrase = it },
+                        label = { Text("Profile Passphrase (8+ chars)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        singleLine = true,
+                        isError = exportProfilePassphrase.isNotEmpty() && !passValid,
+                        visualTransformation = if (showExportProfilePass) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            Text(
+                                text = if (showExportProfilePass) "HIDE" else "SHOW",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.sp,
+                                color = tokens.accent,
+                                modifier = Modifier
+                                    .clickable { showExportProfilePass = !showExportProfilePass }
+                                    .padding(horizontal = 10.dp)
+                            )
+                        },
+                        colors = inputColors,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                AimMatrixButton(
+                    text = "Save .aimprofile",
+                    onClick = {
+                        showExportProfileDialog = false
+                        val suggested = PortableProfileCodec.buildSuggestedFileName(config, exportProfileMode)
+                        createProfileDocumentLauncher.launch(suggested)
+                    },
+                    enabled = passValid,
+                    shape = RoundedCornerShape(10.dp)
+                )
+            },
+            dismissButton = {
+                AimMatrixOutlinedButton(
+                    text = "Cancel",
+                    onClick = {
+                        exportProfilePassphrase = ""
+                        showExportProfileDialog = false
+                    }
+                )
+            }
+        )
+    }
+
+    if (pendingImportProfileUri != null) {
+        val importUri = pendingImportProfileUri!!
+        AlertDialog(
+            onDismissRequest = {
+                importProfilePassphrase = ""
+                pendingImportProfileUri = null
+            },
+            containerColor = tokens.card,
+            titleContentColor = tokens.textPrimary,
+            textContentColor = tokens.textSecondary,
+            title = { Text("Import Encrypted .aimprofile", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Enter the passphrase used when exporting this .aimprofile file.",
+                        fontFamily = InterFontFamily,
+                        fontSize = 12.sp
+                    )
+                    OutlinedTextField(
+                        value = importProfilePassphrase,
+                        onValueChange = { importProfilePassphrase = it },
+                        label = { Text("Profile Passphrase", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        singleLine = true,
+                        visualTransformation = if (showImportProfilePass) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            Text(
+                                text = if (showImportProfilePass) "HIDE" else "SHOW",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.sp,
+                                color = tokens.accent,
+                                modifier = Modifier
+                                    .clickable { showImportProfilePass = !showImportProfilePass }
+                                    .padding(horizontal = 10.dp)
+                            )
+                        },
+                        colors = inputColors,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    SettingsToggleRow(
+                        title = "Restore Same-Device State",
+                        subtitle = "If this file is a Same-Device Migration backup, restore its Device ID, watermarks & audio manifest. Turn OFF when setting up a different phone.",
+                        checked = importRestoreSameDeviceState,
+                        switchColors = switchColors,
+                        onCheckedChange = { importRestoreSameDeviceState = it }
+                    )
+                }
+            },
+            confirmButton = {
+                AimMatrixButton(
+                    text = "Unlock & Import",
+                    onClick = {
+                        val pass = importProfilePassphrase
+                        val allowMigrationState = importRestoreSameDeviceState
+                        importProfilePassphrase = ""
+                        pendingImportProfileUri = null
+                        profileBusy = true
+                        coroutineScope.launch {
+                            val workDir = File(context.cacheDir, "aim_profile_work")
+                            val stagedIn = File(workDir, "import_${System.currentTimeMillis()}.aimprofile")
+                            val importRes = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    if (!workDir.exists()) workDir.mkdirs()
+                                    val inStream = context.contentResolver.openInputStream(importUri)
+                                        ?: throw IllegalStateException("Unable to read selected .aimprofile")
+                                    inStream.use { s ->
+                                        FileOutputStream(stagedIn).use { fos -> s.copyTo(fos) }
+                                    }
+                                    val payload = PortableProfileCodec.decryptAndReadProfile(
+                                        encryptedFile = stagedIn,
+                                        passphrase = pass,
+                                        tempWorkDir = workDir
+                                    )
+                                    val applied = PortableProfileCodec.applyImportedProfile(
+                                        payload = payload,
+                                        applySameDeviceMigrationState = allowMigrationState,
+                                        saveConfig = { cfg -> configStore.saveConfig(cfg) },
+                                        watermarkStore = watermarkStore,
+                                        oauthTokenStore = oauthTokenStore
+                                    )
+                                    payload to applied
+                                }.also {
+                                    if (stagedIn.exists()) stagedIn.delete()
+                                }
+                            }
+                            profileBusy = false
+                            importRes.onSuccess { (payload, applied) ->
+                                config = applied
+                                onThemeChanged(AimUiTheme.fromKey(applied.uiTheme))
+                                storageStatus = talkerEngine.inspectStorageStatus(applied.talkerSafTreeUri, applied.enabledAudioSources)
+                                audioSourceInspections = talkerEngine.inspectAudioSources(applied.enabledAudioSources)
+                                WorkManagerHelper.scheduleDeltaSync(context, applied)
+                                val msg = if (applied.deviceId.isBlank()) {
+                                    "Fleet Template imported — set unique Device ID in Streams tab before syncing"
+                                } else {
+                                    val audioCnt = payload.syncedAudioManifest?.entries?.size ?: 0
+                                    "Same-Device Migration restored (${applied.deviceId} · $audioCnt synced audio entries)"
+                                }
+                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            }.onFailure { err ->
+                                Toast.makeText(
+                                    context,
+                                    "Profile import failed: ${err.message ?: "wrong passphrase or corrupt file"}",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    },
+                    enabled = importProfilePassphrase.isNotBlank() && !profileBusy,
+                    shape = RoundedCornerShape(10.dp)
+                )
+            },
+            dismissButton = {
+                AimMatrixOutlinedButton(
+                    text = "Cancel",
+                    onClick = {
+                        importProfilePassphrase = ""
+                        pendingImportProfileUri = null
+                    }
+                )
+            }
+        )
     }
 
     if (showResetDialog) {

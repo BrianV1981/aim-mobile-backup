@@ -1,4 +1,4 @@
-# A.I.M. Mobile Backup — Sovereign User Guide (`v0.7.4`)
+# A.I.M. Mobile Backup — Sovereign User Guide (`v0.7.5`)
 
 **A.I.M. Mobile Backup** (`com.aim.mobilebackup`) is an Apache-2.0-licensed, sideloaded Android 14/15 4-stream incremental delta shipper and Server/Cloud Sovereign Restore Engine. It streams **SMS**, **raw binary MMS & unlocked 1-on-1 RCS media**, **Call Logs**, and **Call & Voice Audio** (`A.I.M. Recorder`, `Talker ACR`, `Cube ACR`, `Samsung Call`, `ACR Phone`, `Voice Recorder`, or `Custom SAF`) in small SHA-256-verified ZIP bundles without Google Play Services, cloud paywalls, or ever deleting handset data.
 
@@ -104,9 +104,14 @@ adb shell appops set com.aim.mobilebackup READ_RESTRICTED_MESSAGES allow
 
 ---
 
-## 7. Sovereign Restore Engine (`v0.7.4` — Server & Cloud Pull)
+## 7. Sovereign Restore Engine & Archive Integrity Verifier (`v0.7.5`)
 
-A.I.M. Mobile Backup includes a built-in, zero-deletion **Sovereign Restore Engine** (accessible from the Dashboard **Restore** button or **Settings → System → Sovereign Restore Engine**):
+A.I.M. Mobile Backup includes a built-in, zero-deletion **Sovereign Restore Engine** and **`restic check`-Style Archive Integrity Verifier** (accessible from the Dashboard **Restore** button or **Settings → System → Sovereign Restore Engine**):
+
+- **Non-Destructive Archive Verifier (Zero Handset Writes):**
+  - **Quick Audit (`< 2s`, 0 B downloaded):** Audits remote catalog continuity, bundle timestamps, and encryption posture.
+  - **Deep Scrub (`O(1)` 1-bundle temp space):** Streams remote or local bundles one at a time, verifying outer `SHA-256`, `AIMENC1` `AES-256-GCM` authentication tags, `ZipInputStream` IEEE 802.3 CRC-32 checksums, hardened SAX XML syntax, referenced MMS `media/` blobs, and `manifest.json` count parity — emitting a copyable **Cryptographic Verification Receipt** with zero writes to handset providers.
+- **Portable Encrypted `.aimprofile` Onboarding (`Settings → System`):** Export an `AIMENC1`-encrypted `.aimprofile` in **Fleet Template** mode (strips `Device ID` & watermarks by default so new phones can never collide with `prod-primary`) or **Same-Device Migration** mode (bundles `Device ID`, watermarks, `synced_audio_manifest.json`, and OAuth tokens for 15-second signing-key cutovers).
 
 - **Server & Cloud Pull (Primary Mode):** Connects directly to your configured A.I.M. Receiver (`GET /api/v1/bundles` with automatic LAN → Tailscale/Cloudflare failover), WebDAV, S3/R2, Google Drive, Dropbox, or OneDrive. Pick a **Source Device ID** (e.g. `prod-primary` or `dev-phone`) to replay all historical delta bundles chronologically (`oldest → newest`), downloading one bundle at a time and wiping temp files immediately.
 - **Offline Local File Fallback:** Switch to **Offline Local File** to import any `.zip` or AES-256-GCM encrypted `.zip.aimenc` bundle from Downloads or USB storage.

@@ -7,6 +7,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.aim.mobilebackup.data.model.DeviceIdValidator
 import com.aim.mobilebackup.data.restore.AndroidHandsetRestoreTarget
+import com.aim.mobilebackup.data.restore.ArchiveVerificationCoordinator
+import com.aim.mobilebackup.data.restore.ArchiveVerificationReport
 import com.aim.mobilebackup.data.restore.BundleInspection
 import com.aim.mobilebackup.data.restore.DeltaBundleReader
 import com.aim.mobilebackup.data.restore.RemoteRestoreCoordinator
@@ -53,6 +55,8 @@ sealed class RemoteCatalogState {
 sealed class RestoreRunState {
     object Idle : RestoreRunState()
     object LoadingBundle : RestoreRunState()
+    data class Verifying(val progress: RestoreProgress) : RestoreRunState()
+    data class Verified(val report: ArchiveVerificationReport) : RestoreRunState()
     data class Restoring(val progress: RestoreProgress) : RestoreRunState()
     data class Completed(val summary: RestoreSummary) : RestoreRunState()
     data class Error(val message: String) : RestoreRunState()
@@ -94,10 +98,13 @@ class RestoreViewModel(application: Application) : AndroidViewModel(application)
     private val reader = DeltaBundleReader()
     private val engine = RestoreEngine(reader)
     private val remoteCoordinator = RemoteRestoreCoordinator(engine)
+    private val verificationCoordinator = ArchiveVerificationCoordinator(reader)
     private val stagingDir = File(appContext.cacheDir, "aim_restore_staging")
     private val decryptWorkDir = File(appContext.cacheDir, "aim_restore_work")
 
     private var stagedFile: File? = null
+    @Volatile
+    private var verifyCancelRequested: Boolean = false
 
     private val _uiState = MutableStateFlow(buildInitialState())
     val uiState: StateFlow<RestoreUiState> = _uiState.asStateFlow()
@@ -135,7 +142,9 @@ class RestoreViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setSourceMode(mode: RestoreSourceMode) {
-        if (_uiState.value.runState is RestoreRunState.Restoring) return
+        if (_uiState.value.runState is RestoreRunState.Restoring ||
+            _uiState.value.runState is RestoreRunState.Verifying
+        ) return
         _uiState.update { it.copy(sourceMode = mode, runState = RestoreRunState.Idle) }
     }
 
@@ -170,7 +179,9 @@ class RestoreViewModel(application: Application) : AndroidViewModel(application)
 
     fun fetchRemoteBundles() {
         val state = _uiState.value
-        if (state.runState is RestoreRunState.Restoring) return
+        if (state.runState is RestoreRunState.Restoring ||
+            state.runState is RestoreRunState.Verifying
+        ) return
         val cfg = configStore.loadConfig()
         val safeDevice = DeviceIdValidator.sanitizeOrNull(state.sourceDeviceId)
         if (safeDevice == null) {
@@ -238,9 +249,160 @@ class RestoreViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun cancelVerification() {
+        if (_uiState.value.runState is RestoreRunState.Verifying) {
+            verifyCancelRequested = true
+        }
+    }
+
+    fun runQuickCatalogAudit() {
+        val state = _uiState.value
+        if (state.runState is RestoreRunState.Restoring || state.runState is RestoreRunState.Verifying) return
+        val loaded = state.remoteCatalog as? RemoteCatalogState.Loaded
+        if (loaded == null) {
+            _uiState.update {
+                it.copy(runState = RestoreRunState.Error("Fetch the remote bundle catalog first"))
+            }
+            return
+        }
+        val bundles = state.resolvedRemoteBundles()
+        if (bundles.isEmpty()) {
+            _uiState.update {
+                it.copy(runState = RestoreRunState.Error("No remote bundles selected to audit"))
+            }
+            return
+        }
+
+        val report = verificationCoordinator.auditCatalog(
+            sourceDeviceId = loaded.deviceId,
+            endpointLabel = loaded.endpointLabel,
+            bundles = bundles,
+            hasPassphraseConfigured = state.passphrase.isNotBlank()
+        )
+        DiagnosticLog.record(
+            "ArchiveVerify",
+            "Quick catalog audit (${loaded.deviceId}): healthy=${report.isHealthy} bundles=${report.passedBundles}/${report.totalBundles}"
+        )
+        _uiState.update { it.copy(runState = RestoreRunState.Verified(report)) }
+    }
+
+    fun startDeepArchiveScrub() {
+        val state = _uiState.value
+        if (state.runState is RestoreRunState.Restoring || state.runState is RestoreRunState.Verifying) return
+        val loaded = state.remoteCatalog as? RemoteCatalogState.Loaded ?: return
+        val bundles = state.resolvedRemoteBundles()
+        if (bundles.isEmpty()) {
+            _uiState.update {
+                it.copy(runState = RestoreRunState.Error("No remote bundles selected to scrub"))
+            }
+            return
+        }
+        if (state.remoteRequiresPassphrase && state.passphrase.isBlank()) {
+            _uiState.update {
+                it.copy(runState = RestoreRunState.Error("Enter your AIMENC1 passphrase above before running Deep Scrub"))
+            }
+            return
+        }
+
+        val cfg = configStore.loadConfig()
+        val safeDevice = DeviceIdValidator.sanitizeOrNull(state.sourceDeviceId) ?: return
+        verifyCancelRequested = false
+        _uiState.update {
+            it.copy(
+                runState = RestoreRunState.Verifying(
+                    RestoreProgress(
+                        stage = "Starting Deep Cryptographic Scrub",
+                        detail = "Verifying ${bundles.size} bundle(s) · 0 handset writes",
+                        processed = 0,
+                        total = bundles.size
+                    )
+                )
+            )
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                cleanupWorkDirOnly()
+                val destination = SyncDestinationFactory.create(cfg, oauthTokenStore = oauthTokenStore)
+                val report = verificationCoordinator.deepScrubRemoteArchive(
+                    destination = destination,
+                    sourceDeviceId = safeDevice,
+                    endpointLabel = loaded.endpointLabel,
+                    bundles = bundles,
+                    passphrase = state.passphrase.takeIf { it.isNotBlank() },
+                    tempWorkDir = decryptWorkDir,
+                    isCancelled = { verifyCancelRequested },
+                    onProgress = { progress ->
+                        _uiState.update { cur -> cur.copy(runState = RestoreRunState.Verifying(progress)) }
+                    }
+                )
+                DiagnosticLog.record(
+                    "ArchiveVerify",
+                    "Deep scrub ($safeDevice): healthy=${report.isHealthy} passed=${report.passedBundles}/${report.totalBundles} bytes=${report.bytesScrubbed}"
+                )
+                _uiState.update { it.copy(runState = RestoreRunState.Verified(report)) }
+            } catch (e: Exception) {
+                DiagnosticLog.recordError("ArchiveVerify", "Deep archive scrub failed", e)
+                _uiState.update {
+                    it.copy(
+                        runState = RestoreRunState.Error(
+                            e.localizedMessage ?: "Archive verification failed unexpectedly"
+                        )
+                    )
+                }
+            } finally {
+                cleanupWorkDirOnly()
+            }
+        }
+    }
+
+    fun verifyLocalStagedBundle() {
+        val file = stagedFile ?: return
+        val state = _uiState.value
+        if (state.runState is RestoreRunState.Restoring || state.runState is RestoreRunState.Verifying) return
+        if (state.inspection?.requiresPassphrase == true && state.passphrase.isBlank()) {
+            _uiState.update {
+                it.copy(runState = RestoreRunState.Error("Unlock this encrypted bundle with its passphrase first"))
+            }
+            return
+        }
+
+        _uiState.update {
+            it.copy(
+                runState = RestoreRunState.Verifying(
+                    RestoreProgress("Scrubbing Local Bundle", file.name, processed = 0, total = 1)
+                )
+            )
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                cleanupWorkDirOnly()
+                val report = verificationCoordinator.scrubLocalBundle(
+                    sourceFile = file,
+                    passphrase = state.passphrase.takeIf { it.isNotBlank() },
+                    tempWorkDir = decryptWorkDir
+                )
+                _uiState.update { it.copy(runState = RestoreRunState.Verified(report)) }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        runState = RestoreRunState.Error(
+                            e.localizedMessage ?: "Local bundle verification failed"
+                        )
+                    )
+                }
+            } finally {
+                cleanupWorkDirOnly()
+            }
+        }
+    }
+
     fun startRemoteRestore() {
         val state = _uiState.value
-        if (state.runState is RestoreRunState.Restoring) return
+        if (state.runState is RestoreRunState.Restoring ||
+            state.runState is RestoreRunState.Verifying
+        ) return
         val bundles = state.resolvedRemoteBundles()
         if (bundles.isEmpty()) {
             _uiState.update {

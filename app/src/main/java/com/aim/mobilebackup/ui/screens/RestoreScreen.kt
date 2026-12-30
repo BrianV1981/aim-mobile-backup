@@ -1,7 +1,12 @@
 package com.aim.mobilebackup.ui.screens
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -28,6 +33,7 @@ import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Lock
@@ -35,6 +41,7 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -120,6 +127,22 @@ fun RestoreScreen(
     }
     var showPassphrase by remember { mutableStateOf(false) }
     var showRoleDialog by remember { mutableStateOf(false) }
+    var showDeepScrubConfirmDialog by remember { mutableStateOf(false) }
+
+    fun isActiveNetworkMetered(): Boolean {
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            cm?.isActiveNetworkMetered == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun copyReceiptToClipboard(receipt: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("AIM Archive Verification Receipt", receipt))
+        Toast.makeText(context, "Verification receipt copied to clipboard", Toast.LENGTH_SHORT).show()
+    }
 
     fun refreshGuards() {
         isHoldingDefaultSms = RcsRoleHelper.isHoldingDefaultSmsRole(context)
@@ -186,6 +209,7 @@ fun RestoreScreen(
     val resolvedRemote = uiState.resolvedRemoteBundles()
     val inspection = uiState.inspection
     val isBusy = uiState.runState is RestoreRunState.Restoring ||
+        uiState.runState is RestoreRunState.Verifying ||
         uiState.runState is RestoreRunState.LoadingBundle ||
         uiState.remoteCatalog is RemoteCatalogState.Fetching
 
@@ -286,6 +310,7 @@ fun RestoreScreen(
                 ) {
                     val primaryButtonText = when {
                         uiState.runState is RestoreRunState.Restoring -> "Restoring Timeline..."
+                        uiState.runState is RestoreRunState.Verifying -> "Verifying Archive Integrity..."
                         uiState.remoteCatalog is RemoteCatalogState.Fetching -> "Fetching Server Catalog..."
                         uiState.runState is RestoreRunState.LoadingBundle -> "Inspecting Bundle..."
                         isRemoteMode && uiState.remoteCatalog !is RemoteCatalogState.Loaded -> "Fetch Server Bundles"
@@ -648,6 +673,74 @@ fun RestoreScreen(
                             )
                         }
                     }
+
+                    if (resolvedRemote.isNotEmpty()) {
+                        val selectedBytes = resolvedRemote.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+                        val canDeepScrub = !isBusy && (!uiState.remoteRequiresPassphrase || uiState.passphrase.isNotBlank())
+                        AimSectionLabel("Archive Integrity Verifier (Zero Writes)")
+                        AimGlassCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.VerifiedUser,
+                                    contentDescription = null,
+                                    tint = tokens.accent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Restic-Style Non-Destructive Check",
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    color = tokens.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                AimInfoBubble(
+                                    title = "Non-Destructive Archive Verification",
+                                    body = "Quick Audit checks catalog continuity, bundle timestamps, and encryption posture in < 2s (0 B downloaded).\n\nDeep Scrub streams selected bundles one at a time (O(1) temp disk space) to verify outer SHA-256, AIMENC1 AES-256-GCM tags, ZIP CRC-32s, SAX XML syntax, and manifest record counts with ZERO writes to your handset."
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Selected: ${resolvedRemote.size} bundle(s) · ${formatRestoreBytes(selectedBytes)} · 0 handset writes (no SMS role needed).",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 10.sp,
+                                color = tokens.textSecondary
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AimMatrixOutlinedButton(
+                                    text = "Quick Audit",
+                                    onClick = { viewModel.runQuickCatalogAudit() },
+                                    enabled = !isBusy,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                AimMatrixButton(
+                                    text = "Deep Scrub",
+                                    onClick = {
+                                        if (selectedBytes >= 50L * 1024L * 1024L || isActiveNetworkMetered()) {
+                                            showDeepScrubConfirmDialog = true
+                                        } else {
+                                            viewModel.startDeepArchiveScrub()
+                                        }
+                                    },
+                                    enabled = canDeepScrub,
+                                    fontSize = 12.sp,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
                 } else {
                     // Offline Local File Fallback Mode
                     AimSectionLabel("1 · Offline Local Bundle (.zip / .aimenc)")
@@ -671,6 +764,19 @@ fun RestoreScreen(
                             border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.55f)),
                             modifier = Modifier.fillMaxWidth()
                         )
+
+                        if (inspection != null && !inspection.requiresPassphrase) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            AimMatrixOutlinedButton(
+                                text = "Verify Local Bundle Integrity (Zero Writes)",
+                                onClick = { viewModel.verifyLocalStagedBundle() },
+                                enabled = !isBusy,
+                                icon = Icons.Default.VerifiedUser,
+                                iconTint = tokens.accentSecondary,
+                                fontSize = 12.sp,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
 
                         if (inspection != null && inspection.requiresPassphrase) {
                             Spacer(modifier = Modifier.height(10.dp))
@@ -838,6 +944,116 @@ fun RestoreScreen(
                         }
                     }
 
+                    is RestoreRunState.Verifying -> {
+                        AimGlassCard(highlighted = true) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = run.progress.stage.uppercase(),
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    color = tokens.accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                AimMatrixOutlinedButton(
+                                    text = "Cancel",
+                                    onClick = { viewModel.cancelVerification() },
+                                    textColor = tokens.statusWarning,
+                                    border = BorderStroke(1.dp, tokens.statusWarning),
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = run.progress.detail,
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 11.sp,
+                                color = tokens.textPrimary
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            if (run.progress.total > 0) {
+                                val fraction = (run.progress.processed.toFloat() / run.progress.total.toFloat()).coerceIn(0f, 1f)
+                                LinearProgressIndicator(
+                                    progress = { fraction },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = tokens.accent,
+                                    trackColor = tokens.borderStrong
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = tokens.accent,
+                                    trackColor = tokens.borderStrong
+                                )
+                            }
+                        }
+                    }
+
+                    is RestoreRunState.Verified -> {
+                        val rep = run.report
+                        val receiptText = remember(rep) { rep.formatReceiptText() }
+                        val headerColor = if (rep.isHealthy) tokens.statusOnline else tokens.statusError
+                        AimGlassCard(
+                            highlighted = true,
+                            accentBorder = headerColor.copy(alpha = 0.6f)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (rep.isHealthy) Icons.Default.CheckCircle else Icons.Default.Error,
+                                    contentDescription = null,
+                                    tint = headerColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = if (rep.isHealthy) {
+                                        "ARCHIVE VERIFIED · ${rep.passedBundles}/${rep.totalBundles} HEALTHY (${rep.durationMs}ms)"
+                                    } else {
+                                        "ARCHIVE ANOMALY · ${rep.failedBundles}/${rep.totalBundles} FAILED"
+                                    },
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    color = headerColor
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(tokens.consoleBg)
+                                    .border(1.dp, tokens.borderHairline, RoundedCornerShape(10.dp))
+                                    .padding(10.dp)
+                            ) {
+                                Text(
+                                    text = receiptText,
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 10.sp,
+                                    lineHeight = 15.sp,
+                                    color = tokens.textPrimary
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            AimMatrixOutlinedButton(
+                                text = "Copy Verification Receipt",
+                                onClick = { copyReceiptToClipboard(receiptText) },
+                                icon = Icons.Default.ContentCopy,
+                                iconTint = tokens.accent,
+                                fontSize = 12.sp,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+
                     is RestoreRunState.Restoring -> {
                         AimGlassCard(highlighted = true) {
                             Text(
@@ -965,6 +1181,50 @@ fun RestoreScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
+    }
+
+    if (showDeepScrubConfirmDialog) {
+        val selectedBytes = resolvedRemote.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+        val metered = isActiveNetworkMetered()
+        AlertDialog(
+            onDismissRequest = { showDeepScrubConfirmDialog = false },
+            containerColor = tokens.card,
+            titleContentColor = tokens.textPrimary,
+            textContentColor = tokens.textSecondary,
+            title = {
+                Text(
+                    text = "Run Deep Cryptographic Scrub?",
+                    fontFamily = InterFontFamily,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                val meteredWarn = if (metered) {
+                    "\n\nWarning: Active network appears to be METERED cellular. Connect to Wi-Fi first if you want to avoid mobile data usage."
+                } else ""
+                Text(
+                    text = "Streams and verifies ${resolvedRemote.size} bundle(s) (${formatRestoreBytes(selectedBytes)} total) one bundle at a time, checking outer SHA-256, AIMENC1 AES-256-GCM tags, ZIP CRC-32s, and XML/manifest record counts.\n\nTemp files are wiped immediately and ZERO changes are written to your handset.$meteredWarn",
+                    fontFamily = InterFontFamily,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                AimMatrixButton(
+                    text = "Start Deep Scrub",
+                    onClick = {
+                        showDeepScrubConfirmDialog = false
+                        viewModel.startDeepArchiveScrub()
+                    },
+                    shape = RoundedCornerShape(10.dp)
+                )
+            },
+            dismissButton = {
+                AimMatrixOutlinedButton(
+                    text = "Cancel",
+                    onClick = { showDeepScrubConfirmDialog = false }
+                )
+            }
+        )
     }
 
     if (showRoleDialog) {

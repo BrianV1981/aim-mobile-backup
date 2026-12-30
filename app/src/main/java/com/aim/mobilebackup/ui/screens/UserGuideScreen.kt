@@ -153,7 +153,7 @@ fun UserGuideScreen(
                     GuideTitleText("Automatic LAN → Remote Failover & TOFU TLS Pinning")
                     Spacer(modifier = Modifier.height(4.dp))
                     GuideBodyText(
-                        "Set Primary URL to Home Wi-Fi LAN (http://192.168.x.x:8765) and Failover URL to Tailscale (http://100.x.y.z:8765) or Cloudflare Tunnel (https://...). When off-site, LAN fails over automatically after 4 seconds. Public WAN cleartext http:// is blocked fail-closed, and self-signed HTTPS endpoints can be cryptographically pinned in 1 tap via Fetch & Pin Cert (TOFU)."
+                        "Set Primary URL to Home Wi-Fi LAN (http://192.168.x.x:8765) and Failover URL to Tailscale (http://100.x.y.z:8765) or Cloudflare Tunnel (https://...). When off-site, LAN fails over automatically after 4 seconds. Public WAN cleartext http:// is blocked fail-closed, self-signed HTTPS endpoints can be pinned via Fetch & Pin Cert (TOFU), and Settings -> System exports AIMENC1-encrypted .aimprofile setup files."
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     GuideTitleText("Cloudflare Tunnel (100 MB Cap) & Access Service Tokens")
