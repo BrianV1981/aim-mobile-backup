@@ -1,5 +1,6 @@
 package com.aim.mobilebackup.worker
 
+import com.aim.mobilebackup.BiometricLockPolicy
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -41,7 +42,7 @@ class ReleaseSupplyChainAndSignatureIpcTest {
     }
 
     @Test
-    fun obtainiumConfig_targetsCanonicalRepoAndFiltersOnlySignedReleaseApks() {
+    fun obtainiumConfig_targetsCanonicalRepoAndFiltersStrictlySignedReleaseApks() {
         val obtainiumFile = resolveRepoFile("distribution/obtainium-aim-mobile-backup.json")
         val root = Json.parseToJsonElement(obtainiumFile.readText(Charsets.UTF_8)).jsonObject
 
@@ -56,9 +57,10 @@ class ReleaseSupplyChainAndSignatureIpcTest {
         assertTrue("Expected non-blank apkFilterRegEx", regexStr.isNotBlank())
 
         val apkRegex = Regex(regexStr)
-        assertTrue(apkRegex.matches("aim-mobile-backup-v0.8.0-release.apk"))
+        assertTrue(apkRegex.matches("aim-mobile-backup-v0.8.1-release.apk"))
         assertTrue(apkRegex.matches("aim-mobile-backup-v1.0.0-release.apk"))
-        assertFalse("Obtainium filter MUST reject unsigned APKs", apkRegex.matches("aim-mobile-backup-v0.8.0-release-unsigned.apk"))
+        assertFalse("Obtainium filter MUST reject debug APKs", apkRegex.matches("aim-mobile-backup-v0.8.1-debug.apk"))
+        assertFalse("Obtainium filter MUST reject unsigned APKs", apkRegex.matches("aim-mobile-backup-v0.8.1-release-unsigned.apk"))
         assertFalse("Obtainium filter MUST reject checksum files", apkRegex.matches("SHA256SUMS.txt"))
         assertFalse("Obtainium filter MUST reject sibling packages", apkRegex.matches("aim-recorder-v1.1.1-release.apk"))
     }
@@ -78,6 +80,89 @@ class ReleaseSupplyChainAndSignatureIpcTest {
         assertTrue("docs/USER_GUIDE.md must publish canonical signing cert SHA-256 fingerprint", userGuide.contains(expectedColon))
         assertTrue("release.yml must enforce apksigner cert SHA-256 verification", releaseWorkflow.contains(expectedHex))
         assertTrue("release.yml must publish canonical signing cert SHA-256 in release notes", releaseWorkflow.contains(expectedColon))
+        assertFalse("README.md must not misstate AIMENC1 41B AAD header as 39B", readme.contains("39B AAD") || readme.contains("39-byte AAD"))
+    }
+
+    @Test
+    fun biometricLockPolicy_relocksOnBackgroundStopSkipsRotationAndHandlesRuntimeToggle() {
+        // ON_STOP backgrounding re-locks when biometricEnabled is true
+        assertTrue(
+            BiometricLockPolicy.shouldRelockOnStop(
+                biometricEnabled = true,
+                isChangingConfigurations = false,
+                isPromptInFlight = false
+            )
+        )
+        // Configuration rotation or active system BiometricPrompt sheet does NOT re-lock mid-flow
+        assertFalse(
+            BiometricLockPolicy.shouldRelockOnStop(
+                biometricEnabled = true,
+                isChangingConfigurations = true,
+                isPromptInFlight = false
+            )
+        )
+        assertFalse(
+            BiometricLockPolicy.shouldRelockOnStop(
+                biometricEnabled = true,
+                isChangingConfigurations = false,
+                isPromptInFlight = true
+            )
+        )
+        assertFalse(
+            BiometricLockPolicy.shouldRelockOnStop(
+                biometricEnabled = false,
+                isChangingConfigurations = false,
+                isPromptInFlight = false
+            )
+        )
+
+        // Enabling Biometric App-Lock from inside Settings keeps active foreground session unlocked,
+        // then arms lock for the very next ON_STOP background event.
+        assertTrue(
+            BiometricLockPolicy.resolveUnlockedAfterConfigChange(
+                previousBiometricEnabled = false,
+                newBiometricEnabled = true,
+                currentlyUnlocked = true
+            )
+        )
+        // Disabling Biometric App-Lock immediately clears lock gate
+        assertTrue(
+            BiometricLockPolicy.resolveUnlockedAfterConfigChange(
+                previousBiometricEnabled = true,
+                newBiometricEnabled = false,
+                currentlyUnlocked = false
+            )
+        )
+        // Unrelated Settings edit while already locked stays locked
+        assertFalse(
+            BiometricLockPolicy.resolveUnlockedAfterConfigChange(
+                previousBiometricEnabled = true,
+                newBiometricEnabled = true,
+                currentlyUnlocked = false
+            )
+        )
+    }
+
+    @Test
+    fun publicRepoHygiene_containsZeroWorkstationUserPathsOrDeviceSerials() {
+        val docsToScan = listOf(
+            "README.md",
+            "HANDOFF.md",
+            "docs/USER_GUIDE.md",
+            "memory-wiki/index.md",
+            "memory-wiki/log.md",
+            "memory-wiki/pages/sovereign_roadmap_and_ui_v2.md"
+        )
+        val forbiddenUserPrefixWin = "C:\\Users\\"
+        val forbiddenUserPrefixWsl = "/mnt/c/Users/"
+        val forbiddenSerialPrefix = "RFCW2"
+
+        for (rel in docsToScan) {
+            val content = resolveRepoFile(rel).readText(Charsets.UTF_8)
+            assertFalse("$rel leaked Windows workstation user path", content.contains(forbiddenUserPrefixWin, ignoreCase = true))
+            assertFalse("$rel leaked WSL workstation user path", content.contains(forbiddenUserPrefixWsl, ignoreCase = true))
+            assertFalse("$rel leaked hardware ADB serial", content.contains(forbiddenSerialPrefix, ignoreCase = true))
+        }
     }
 
     @Test
@@ -85,7 +170,6 @@ class ReleaseSupplyChainAndSignatureIpcTest {
         val officialRecorderCert = setOf(AimRecorderHandshakePolicy.AIM_RECORDER_CERT_FINGERPRINT_COLON)
         val spoofedAttackerCert = setOf("deadbeef".repeat(8))
 
-        // 1. Official release-signed A.I.M. Recorder accepted on production release build (both API 34+ & pre-API-34)
         assertTrue(
             AimRecorderHandshakePolicy.isAuthorizedSenderIdentity(
                 senderPackage = "com.aim.recorder",
@@ -97,15 +181,13 @@ class ReleaseSupplyChainAndSignatureIpcTest {
         )
         assertTrue(
             AimRecorderHandshakePolicy.isAuthorizedSenderIdentity(
-                senderPackage = null, // pre-API-34 Android 7-13
+                senderPackage = null,
                 isHostDebugBuild = false,
                 recorderInstalled = true,
                 recorderCertSha256Digests = officialRecorderCert,
                 signaturesMatchHost = false
             )
         )
-
-        // 2. Spoofed com.aim.recorder APK with untrusted third-party certificate REJECTED on release build (API 24-36!)
         assertFalse(
             AimRecorderHandshakePolicy.isAuthorizedSenderIdentity(
                 senderPackage = "com.aim.recorder",
@@ -117,15 +199,13 @@ class ReleaseSupplyChainAndSignatureIpcTest {
         )
         assertFalse(
             AimRecorderHandshakePolicy.isAuthorizedSenderIdentity(
-                senderPackage = null, // pre-API-34 protection against spoofed package install!
+                senderPackage = null,
                 isHostDebugBuild = false,
                 recorderInstalled = true,
                 recorderCertSha256Digests = spoofedAttackerCert,
                 signaturesMatchHost = false
             )
         )
-
-        // 3. Explicit unauthorized package from Android 14+ AMS ALWAYS rejected even on debug builds
         assertFalse(
             AimRecorderHandshakePolicy.isAuthorizedSenderIdentity(
                 senderPackage = "com.evil.stalkerware",
@@ -135,8 +215,6 @@ class ReleaseSupplyChainAndSignatureIpcTest {
                 signaturesMatchHost = true
             )
         )
-
-        // 4. ADB shell (com.android.shell) and local debug workstation builds remain functional
         assertTrue(
             AimRecorderHandshakePolicy.isAuthorizedSenderIdentity(
                 senderPackage = "com.android.shell",

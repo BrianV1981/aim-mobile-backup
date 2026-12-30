@@ -26,7 +26,7 @@ data class EncryptedBundleResult(
 /**
  * Pure-JVM streaming AES-256-GCM client-side envelope encryptor for untrusted cloud targets.
  *
- * Open binary format ("AIMENC1\0", 39-byte authenticated AAD header + AES-256-GCM ciphertext + 16-byte tag):
+ * Open binary format ("AIMENC1\0", 41-byte authenticated AAD header + AES-256-GCM ciphertext + 16-byte tag):
  * - [0..7]   Magic bytes: "AIMENC1\0" (8 bytes)
  * - [8]      Format version: 0x01 (1 byte)
  * - [9..12]  PBKDF2-HMAC-SHA256 iterations: big-endian int (4 bytes, default 210,000)

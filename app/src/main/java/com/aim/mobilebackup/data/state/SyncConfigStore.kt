@@ -9,6 +9,10 @@ import com.aim.mobilebackup.data.extraction.AudioSourceRegistry
 import com.aim.mobilebackup.data.model.DeltaSyncConfig
 import com.aim.mobilebackup.data.model.SyncDestinationType
 import com.aim.mobilebackup.data.sync.SovereignTransportSecurityPolicy
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.io.File
 
 class SyncConfigStore(
@@ -186,6 +190,7 @@ class SyncConfigStore(
             .putString(KEY_UI_THEME, config.uiTheme)
             .putBoolean(KEY_MANUAL_DEFAULT_SMS_RCS, config.manualDefaultSmsForRcs)
             .apply()
+        _configRevision.update { it + 1L }
     }
 
     fun createWatermarkStore(): WatermarkStore {
@@ -203,6 +208,9 @@ class SyncConfigStore(
     companion object {
         const val PREFS_NAME = "sms_prefs"
         const val STATE_DIR_NAME = "aim_delta_state"
+
+        private val _configRevision = MutableStateFlow(0L)
+        val configRevision: StateFlow<Long> = _configRevision.asStateFlow()
 
         // Preserves existing aim_connect_url / aim_connect_token keys for smooth upgrade
         private const val KEY_DESTINATION_TYPE = "sync_destination_type"

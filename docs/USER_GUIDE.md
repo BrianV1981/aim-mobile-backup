@@ -1,4 +1,4 @@
-# A.I.M. Mobile Backup — Sovereign User Guide (`v0.8.0`)
+# A.I.M. Mobile Backup — Sovereign User Guide (`v0.8.1`)
 
 **A.I.M. Mobile Backup** (`com.aim.mobilebackup`) is an Apache-2.0-licensed, sideloaded Android 14/15 4-stream incremental delta shipper and Server/Cloud Sovereign Restore Engine. It streams **SMS**, **raw binary MMS & unlocked 1-on-1 RCS media**, **Call Logs**, and **Call & Voice Audio** (`A.I.M. Recorder`, `Talker ACR`, `Cube ACR`, `Samsung Call`, `ACR Phone`, `Voice Recorder`, or `Custom SAF`) in small SHA-256-verified ZIP bundles without Google Play Services, cloud paywalls, or ever deleting handset data.
 
@@ -121,7 +121,7 @@ A.I.M. Mobile Backup includes a built-in, zero-deletion **Sovereign Restore Engi
 
 ---
 
-## 8. Supply-Chain Verification, Obtainium Auto-Updates & Cryptographic Recorder IPC (`v0.8.0`)
+## 8. Supply-Chain Verification, Obtainium Auto-Updates & Cryptographic Recorder IPC (`v0.8.1`)
 
 - **Canonical APK Signing Certificate SHA-256 Fingerprint (`RSA-4096`):**
   Every official `aim-mobile-backup-v*-release.apk` published on GitHub Releases is signed with a persistent, offline-custodied `RSA-4096` (`SHA256withRSA`) certificate and stripped of Google Play encrypted `dependenciesInfo` metadata for reproducible F-Droid / Obtainium verification:
@@ -129,8 +129,8 @@ A.I.M. Mobile Backup includes a built-in, zero-deletion **Sovereign Restore Engi
   - Verify locally before or after sideloading:
     ```bash
     sha256sum -c SHA256SUMS.txt
-    apksigner verify --print-certs aim-mobile-backup-v0.8.0-release.apk
+    apksigner verify --print-certs aim-mobile-backup-v0.8.1-release.apk
     ```
-- **Obtainium Auto-Updates:** Import `distribution/obtainium-aim-mobile-backup.json` into Obtainium (`apkFilterRegEx`: `^aim-mobile-backup-v(?!.*unsigned).*\.apk$`). Because every release is signed with the identical `RSA-4096` certificate, all future upgrades install seamlessly in-place with zero `INSTALL_FAILED_UPDATE_INCOMPATIBLE` errors and full `AndroidKeyStore` (`aimks1:`) key continuity.
-- **One-Time Debug → Release Cutover (`Same-Device Migration`):** If transitioning an existing phone from a local Android Studio debug build to the official release-signed APK, export an encrypted `.aimprofile` in **Same-Device Migration** mode (`Settings → System`) first, uninstall the debug APK, install `aim-mobile-backup-v0.8.0-release.apk`, and import the `.aimprofile` to restore `Device ID`, secrets, watermarks, and `synced_audio_manifest.json` in 15 seconds with zero duplicate uploads.
+- **Obtainium Auto-Updates:** Import `distribution/obtainium-aim-mobile-backup.json` into Obtainium (`apkFilterRegEx`: `^aim-mobile-backup-v.*-release\.apk$`). Because every release is signed with the identical `RSA-4096` certificate, all future upgrades install seamlessly in-place with zero `INSTALL_FAILED_UPDATE_INCOMPATIBLE` errors and full `AndroidKeyStore` (`aimks1:`) key continuity.
+- **One-Time Debug → Release Cutover (`Same-Device Migration`):** If transitioning an existing phone from a local Android Studio debug build to the official release-signed APK, export an encrypted `.aimprofile` in **Same-Device Migration** mode (`Settings → System`) first, uninstall the debug APK, install `aim-mobile-backup-v0.8.1-release.apk`, and import the `.aimprofile` to restore `Device ID`, secrets, watermarks, and `synced_audio_manifest.json` in 15 seconds with zero duplicate uploads.
 - **Cryptographic Cross-App `A.I.M. Recorder` IPC (`API 24–36`):** `AimRecorderBroadcastReceiver` verifies both Android 14+ OS `sentFromPackage` and `com.aim.recorder`'s installed `RSA-4096` X.509 signing certificate SHA-256 (`E2:FD:68:2E:6F:B2:07:FD:6F:BF:DB:FA:DE:41:5F:6F:C1:CB:01:5B:72:86:F9:85:3D:DA:1E:7B:45:DA:7A:3A`), blocking spoofed third-party broadcast wakeups across all supported Android versions.

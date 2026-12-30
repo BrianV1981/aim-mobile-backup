@@ -6,6 +6,7 @@ import com.aim.mobilebackup.data.model.ReceiverHealthResponse
 import com.aim.mobilebackup.data.model.SyncDestinationType
 import com.aim.mobilebackup.data.state.DiagnosticLog
 import okhttp3.Credentials
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -14,9 +15,10 @@ import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.xml.sax.Attributes
 import org.xml.sax.helpers.DefaultHandler
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -24,8 +26,9 @@ import java.util.TimeZone
 
 /**
  * Pure-OkHttp RFC 4918 WebDAV SyncDestination (Nextcloud, OwnCloud, Synology NAS, Caddy/Nginx).
- * Uses MKCOL to ensure per-device isolation directory (<baseUrl>/<deviceId>/) and streams raw
- * binary delta ZIPs via PUT with Basic or Bearer auth plus optional Cloudflare Access headers.
+ * Uses MKCOL (with automatic parent collection recovery on HTTP 409) to ensure per-device
+ * isolation directory (<baseUrl>/<deviceId>/) and streams raw binary delta ZIPs via PUT with
+ * Basic or Bearer auth, Cloudflare Access headers, and strict RFC 3986 path-segment encoding.
  */
 class WebDavDestination(
     private val baseUrl: String,
@@ -41,11 +44,29 @@ class WebDavDestination(
     override val name: String = "WebDAV Storage"
     override val type: SyncDestinationType = SyncDestinationType.WEBDAV
 
-    private fun normalizeBaseUrl(): String? {
+    private fun parseBaseHttpUrl(): HttpUrl? {
         val trimmed = baseUrl.trim().trimEnd('/')
         if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) return null
-        if (trimmed.toHttpUrlOrNull() == null) return null
-        return trimmed
+        return trimmed.toHttpUrlOrNull()
+    }
+
+    private fun buildCollectionUrl(base: HttpUrl, vararg subSegments: String): HttpUrl {
+        val builder = base.newBuilder()
+        for (segment in subSegments) {
+            if (segment.isNotEmpty()) {
+                builder.addPathSegment(segment)
+            }
+        }
+        // Trailing empty segment guarantees canonical WebDAV collection trailing slash ("/").
+        builder.addPathSegment("")
+        return builder.build()
+    }
+
+    private fun buildObjectUrl(base: HttpUrl, deviceId: String, fileName: String): HttpUrl {
+        return base.newBuilder()
+            .addPathSegment(deviceId)
+            .addPathSegment(fileName)
+            .build()
     }
 
     private fun applyAuthHeaders(builder: Request.Builder): String? {
@@ -75,14 +96,27 @@ class WebDavDestination(
         return null
     }
 
+    private fun executeMkcol(collectionUrl: HttpUrl): Result<Int> {
+        val mkcolBuilder = Request.Builder()
+            .url(collectionUrl)
+            .method("MKCOL", ByteArray(0).toRequestBody(null))
+        applyAuthHeaders(mkcolBuilder)?.let { err ->
+            return Result.failure(IllegalArgumentException(err))
+        }
+        client.newCall(mkcolBuilder.build()).execute().use { resp ->
+            return Result.success(resp.code)
+        }
+    }
+
     override fun testHealth(): HealthCheckResult {
         return try {
-            val cleanBase = normalizeBaseUrl()
+            val baseHttpUrl = parseBaseHttpUrl()
                 ?: return HealthCheckResult.Offline(reason = "Invalid WebDAV URL (expected http:// or https://)")
+            val rootCollectionUrl = buildCollectionUrl(baseHttpUrl)
 
             val startMs = System.currentTimeMillis()
             val optionsBuilder = Request.Builder()
-                .url("$cleanBase/")
+                .url(rootCollectionUrl)
                 .method("OPTIONS", null)
             applyAuthHeaders(optionsBuilder)?.let { return HealthCheckResult.Offline(reason = it) }
 
@@ -108,7 +142,7 @@ class WebDavDestination(
 
             // Fallback to PROPFIND Depth: 0 if server disallows OPTIONS
             val propBuilder = Request.Builder()
-                .url("$cleanBase/")
+                .url(rootCollectionUrl)
                 .header("Depth", "0")
                 .method("PROPFIND", "".toRequestBody("application/xml".toMediaType()))
             applyAuthHeaders(propBuilder)?.let { return HealthCheckResult.Offline(reason = it) }
@@ -145,7 +179,7 @@ class WebDavDestination(
         zipFile: File
     ): DeltaUploadResult {
         return try {
-            val cleanBase = normalizeBaseUrl()
+            val baseHttpUrl = parseBaseHttpUrl()
                 ?: return DeltaUploadResult.Rejected(null, "Invalid WebDAV URL", retryable = false)
 
             val safeDeviceId = DeviceIdValidator.sanitizeOrNull(deviceId)
@@ -159,31 +193,51 @@ class WebDavDestination(
                 return DeltaUploadResult.Rejected(null, "Delta ZIP file not found", retryable = false)
             }
 
-            // 1. Ensure per-device directory exists via MKCOL (405 / 200 / 201 / 204 / 301 are all acceptable)
-            val dirUrl = "$cleanBase/$safeDeviceId/"
-            val mkcolBuilder = Request.Builder()
-                .url(dirUrl)
-                .method("MKCOL", ByteArray(0).toRequestBody(null))
-            applyAuthHeaders(mkcolBuilder)?.let {
-                return DeltaUploadResult.Rejected(null, it, retryable = false)
+            // 1. Ensure per-device directory exists via MKCOL (405 / 200 / 201 / 204 / 301 are acceptable).
+            // If MKCOL returns RFC 4918 409 Conflict (uncreated <baseUrl> leaf folder), create <baseUrl>/
+            // first and retry <baseUrl>/<deviceId>/.
+            val deviceDirUrl = buildCollectionUrl(baseHttpUrl, safeDeviceId)
+            val firstMkcolCode = executeMkcol(deviceDirUrl).getOrElse { err ->
+                return DeltaUploadResult.Rejected(null, err.message ?: "Invalid WebDAV auth config", retryable = false)
             }
-            client.newCall(mkcolBuilder.build()).execute().use { resp ->
-                if (resp.code == 401 || resp.code == 403) {
+            if (firstMkcolCode == 401 || firstMkcolCode == 403) {
+                return DeltaUploadResult.Rejected(
+                    httpCode = firstMkcolCode,
+                    reason = "WebDAV authentication failed (HTTP $firstMkcolCode)",
+                    retryable = false
+                )
+            }
+            if (firstMkcolCode == 409) {
+                val baseCollectionUrl = buildCollectionUrl(baseHttpUrl)
+                val parentCode = executeMkcol(baseCollectionUrl).getOrElse { err ->
+                    return DeltaUploadResult.Rejected(null, err.message ?: "Invalid WebDAV auth config", retryable = false)
+                }
+                if (parentCode == 401 || parentCode == 403) {
                     return DeltaUploadResult.Rejected(
-                        httpCode = resp.code,
-                        reason = "WebDAV authentication failed (HTTP ${resp.code})",
+                        httpCode = parentCode,
+                        reason = "WebDAV authentication failed creating base folder (HTTP $parentCode)",
+                        retryable = false
+                    )
+                }
+                val retryCode = executeMkcol(deviceDirUrl).getOrElse { err ->
+                    return DeltaUploadResult.Rejected(null, err.message ?: "Invalid WebDAV auth config", retryable = false)
+                }
+                if (retryCode == 401 || retryCode == 403 || retryCode == 409) {
+                    return DeltaUploadResult.Rejected(
+                        httpCode = retryCode,
+                        reason = "WebDAV MKCOL failed for $deviceDirUrl (HTTP $retryCode); verify parent WebDAV path exists",
                         retryable = false
                     )
                 }
             }
 
-            // 2. Stream delta bundle via PUT (preserve .aimenc suffix when client-side encrypted)
+            // 2. Stream delta bundle via PUT using RFC 3986 path-segment encoding
             val fileName = if (zipFile.name.endsWith(com.aim.mobilebackup.data.crypto.BundleEncryptor.ENCRYPTED_EXTENSION)) {
                 "$bundleId.zip${com.aim.mobilebackup.data.crypto.BundleEncryptor.ENCRYPTED_EXTENSION}"
             } else {
                 "$bundleId.zip"
             }
-            val objectUrl = "$cleanBase/$safeDeviceId/$fileName"
+            val objectUrl = buildObjectUrl(baseHttpUrl, safeDeviceId, fileName)
             val putBuilder = Request.Builder()
                 .url(objectUrl)
                 .header(AimCalendarSyncEngine.HEADER_DEVICE_ID, safeDeviceId)
@@ -236,12 +290,12 @@ class WebDavDestination(
 
     override fun listRemoteBundles(sourceDeviceId: String): RemoteBundleListResult {
         return try {
-            val cleanBase = normalizeBaseUrl()
+            val baseHttpUrl = parseBaseHttpUrl()
                 ?: return RemoteBundleListResult.Failure(reason = "Invalid WebDAV URL")
             val safeDeviceId = DeviceIdValidator.sanitizeOrNull(sourceDeviceId)
                 ?: return RemoteBundleListResult.Failure(reason = "Invalid Source Device ID")
 
-            val dirUrl = "$cleanBase/$safeDeviceId/"
+            val dirUrl = buildCollectionUrl(baseHttpUrl, safeDeviceId)
             val propBuilder = Request.Builder()
                 .url(dirUrl)
                 .header("Depth", "1")
@@ -267,14 +321,12 @@ class WebDavDestination(
                 stream.use { xmlIn ->
                     RemoteBundleIo.parseXmlSafely(xmlIn, object : DefaultHandler() {
                         private var inResponse = false
-                        private var currentTag = ""
                         private val textBuf = StringBuilder()
                         private var href = ""
                         private var contentLength = 0L
 
                         override fun startElement(uri: String?, localName: String?, qName: String?, attributes: Attributes?) {
                             val tag = (localName?.takeIf { it.isNotBlank() } ?: qName ?: "").substringAfterLast(':').lowercase()
-                            currentTag = tag
                             textBuf.setLength(0)
                             if (tag == "response") {
                                 inResponse = true
@@ -297,11 +349,7 @@ class WebDavDestination(
                                     inResponse = false
                                     val cleanHref = href.trimEnd('/')
                                     val rawBaseName = cleanHref.substringAfterLast('/')
-                                    val decodedName = try {
-                                        URLDecoder.decode(rawBaseName, "UTF-8")
-                                    } catch (_: Exception) {
-                                        rawBaseName
-                                    }
+                                    val decodedName = decodeRfc3986PathSegment(rawBaseName)
                                     if (!href.endsWith("/") && RemoteBundleIo.isRecognizedBundleFileName(decodedName)) {
                                         bundles.add(
                                             RemoteBundleDescriptor(
@@ -314,7 +362,6 @@ class WebDavDestination(
                                     }
                                 }
                             }
-                            currentTag = ""
                             textBuf.setLength(0)
                         }
                     })
@@ -339,7 +386,7 @@ class WebDavDestination(
         destFile: File
     ): RemoteBundleDownloadResult {
         return try {
-            val cleanBase = normalizeBaseUrl()
+            val baseHttpUrl = parseBaseHttpUrl()
                 ?: return RemoteBundleDownloadResult.Failure(reason = "Invalid WebDAV URL")
             val safeDeviceId = DeviceIdValidator.sanitizeOrNull(sourceDeviceId)
                 ?: return RemoteBundleDownloadResult.Failure(reason = "Invalid Source Device ID")
@@ -347,7 +394,7 @@ class WebDavDestination(
                 return RemoteBundleDownloadResult.Failure(reason = "Unsafe bundle filename: ${bundle.fileName}")
             }
 
-            val objectUrl = "$cleanBase/$safeDeviceId/${bundle.fileName}"
+            val objectUrl = buildObjectUrl(baseHttpUrl, safeDeviceId, bundle.fileName)
             val getBuilder = Request.Builder().url(objectUrl).get()
             applyAuthHeaders(getBuilder)?.let { return RemoteBundleDownloadResult.Failure(reason = it) }
 
@@ -378,5 +425,31 @@ class WebDavDestination(
 
     companion object {
         private val ZIP_MEDIA_TYPE = "application/zip".toMediaType()
+
+        /**
+         * Strict RFC 3986 path-segment percent decoder. Unlike `java.net.URLDecoder`
+         * (`application/x-www-form-urlencoded`), literal `+` characters are preserved intact.
+         */
+        fun decodeRfc3986PathSegment(encoded: String): String {
+            if (!encoded.contains('%')) return encoded
+            val bytes = ByteArrayOutputStream(encoded.length)
+            var i = 0
+            while (i < encoded.length) {
+                val ch = encoded[i]
+                if (ch == '%' && i + 2 < encoded.length) {
+                    val hi = Character.digit(encoded[i + 1], 16)
+                    val lo = Character.digit(encoded[i + 2], 16)
+                    if (hi >= 0 && lo >= 0) {
+                        bytes.write((hi shl 4) or lo)
+                        i += 3
+                        continue
+                    }
+                }
+                val charBytes = ch.toString().toByteArray(StandardCharsets.UTF_8)
+                bytes.write(charBytes, 0, charBytes.size)
+                i++
+            }
+            return String(bytes.toByteArray(), StandardCharsets.UTF_8)
+        }
     }
 }

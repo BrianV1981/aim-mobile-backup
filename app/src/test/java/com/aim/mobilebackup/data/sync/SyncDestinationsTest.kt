@@ -11,6 +11,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.security.MessageDigest
 import java.util.Calendar
 import java.util.TimeZone
@@ -146,6 +147,80 @@ class SyncDestinationsTest {
         assertEquals("/dav/aim-backups/dev-phone/$bundleId.zip", putReq.path)
         assertEquals(sha, putReq.getHeader("X-AIM-SHA256"))
         assertEquals(payload.size.toLong(), putReq.bodySize)
+    }
+
+    @Test
+    fun webDavDestination_recoversParentMkcolOn409AndPreservesLiteralPlusInRfc3986Filenames() {
+        val zipFile = tempFolder.newFile("delta_webdav_409.zip")
+        val payload = "webdav-409-parent-recovery-bytes".toByteArray()
+        zipFile.writeBytes(payload)
+        val sha = sha256Hex(payload)
+        val bundleId = "delta_dev-phone_20261230T110000Z"
+
+        // 1. First MKCOL on /dav/uncreated-leaf/dev-phone/ returns 409 Conflict ->
+        //    creates parent /dav/uncreated-leaf/ (201) -> retries /dav/uncreated-leaf/dev-phone/ (201) -> PUT (201)
+        primaryServer.enqueue(MockResponse().setResponseCode(409))
+        primaryServer.enqueue(MockResponse().setResponseCode(201))
+        primaryServer.enqueue(MockResponse().setResponseCode(201))
+        primaryServer.enqueue(MockResponse().setResponseCode(201))
+
+        val dest = WebDavDestination(
+            baseUrl = primaryServer.url("/dav/uncreated-leaf").toString(),
+            username = "operator",
+            passwordOrToken = "app-pass-409"
+        )
+
+        val upload = dest.uploadBundle("dev-phone", bundleId, sha, zipFile)
+        assertTrue("Expected 409 parent MKCOL recovery to succeed: $upload", upload is DeltaUploadResult.Accepted)
+
+        val mkcolChild1 = primaryServer.takeRequest()
+        assertEquals("MKCOL", mkcolChild1.method)
+        assertEquals("/dav/uncreated-leaf/dev-phone/", mkcolChild1.path)
+
+        val mkcolParent = primaryServer.takeRequest()
+        assertEquals("MKCOL", mkcolParent.method)
+        assertEquals("/dav/uncreated-leaf/", mkcolParent.path)
+
+        val mkcolChildRetry = primaryServer.takeRequest()
+        assertEquals("MKCOL", mkcolChildRetry.method)
+        assertEquals("/dav/uncreated-leaf/dev-phone/", mkcolChildRetry.path)
+
+        val putReq = primaryServer.takeRequest()
+        assertEquals("PUT", putReq.method)
+        assertEquals("/dav/uncreated-leaf/dev-phone/$bundleId.zip", putReq.path)
+
+        // 2. PROPFIND + GET with literal '+' and '%20' spaces in href must preserve '+' (not corrupt to space!)
+        val plusFileName = "delta_dev+phone_20261230T110500Z.zip"
+        val propfindXml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <d:multistatus xmlns:d="DAV:">
+              <d:response>
+                <d:href>/dav/uncreated-leaf/dev-phone/</d:href>
+              </d:response>
+              <d:response>
+                <d:href>/dav/uncreated-leaf/dev-phone/$plusFileName</d:href>
+                <d:propstat><d:prop><d:getcontentlength>${payload.size}</d:getcontentlength></d:prop></d:propstat>
+              </d:response>
+            </d:multistatus>
+        """.trimIndent()
+        primaryServer.enqueue(MockResponse().setResponseCode(207).setBody(propfindXml))
+        primaryServer.enqueue(MockResponse().setResponseCode(200).setBody(String(payload)))
+
+        val listed = dest.listRemoteBundles("dev-phone")
+        assertTrue(listed is RemoteBundleListResult.Success)
+        val bundles = (listed as RemoteBundleListResult.Success).bundles
+        assertEquals(1, bundles.size)
+        assertEquals("Literal '+' MUST be preserved by RFC 3986 decoder", plusFileName, bundles[0].fileName)
+        val propReq = primaryServer.takeRequest()
+        assertEquals("PROPFIND", propReq.method)
+
+        val dlTarget = File(tempFolder.root, "downloaded_plus.zip")
+        val dl = dest.downloadRemoteBundle("dev-phone", bundles[0].copy(sha256 = sha), dlTarget)
+        assertTrue("Expected WebDAV download to succeed: $dl", dl is RemoteBundleDownloadResult.Downloaded)
+        val getReq = primaryServer.takeRequest()
+        assertEquals("GET", getReq.method)
+        assertTrue(getReq.path!!.endsWith("/dev-phone/$plusFileName"))
+        assertEquals("a+b c", WebDavDestination.decodeRfc3986PathSegment("a+b%20c"))
     }
 
     @Test
