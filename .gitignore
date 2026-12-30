@@ -1,10 +1,10 @@
-# J.O.S.H.U.A. OS Runtime (Untracked per Clean Install)
-joshua_os/
-aim
-aim.ps1
-aim.cmd
-workspace/
-archive/
+# J.O.S.H.U.A. OS Runtime (Untracked per Clean Install — root-anchored so com/aim/* packages are never ignored)
+/joshua_os/
+/aim
+/aim.ps1
+/aim.cmd
+/workspace/
+/archive/
 
 # Android / Gradle / IDE
 *.iml
