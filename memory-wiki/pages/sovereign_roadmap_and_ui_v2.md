@@ -1,6 +1,6 @@
 # Sovereign Roadmap, Emerald Matrix UI & Empirical Verification (`v0.1.0 → v0.8.1`)
 
-> **Updated:** 2026-12-30 (Session `dbc31fe1`)
+> **Updated:** 2027-01-01 (Session `3f57a8ed`)
 
 ---
 
@@ -122,5 +122,7 @@ Operator Brian approved a dependency-ordered 5-Phase S-Tier Hardening Roadmap (`
   - **R8 Shrinking (`-dontobfuscate`), Obtainium Continuity & X.509 Cert-Pinned Recorder IPC (`API 24–36`):** Committed `app/proguard-rules.pro` (`isMinifyEnabled = true`, `isShrinkResources = true`, `-dontobfuscate`, shrinking APK size by `86.2%` from `21.7 MB` debug to `2.99 MB` / `3.01 MB` signed release with 100% readable stack traces), added `distribution/obtainium-aim-mobile-backup.json` (`^aim-mobile-backup-v.*-release\.apk$`), upgraded `AimRecorderHandshakePolicy` / `AimRecorderBroadcastReceiver` with X.509 certificate SHA-256 pinning for `com.aim.recorder` (`E2:FD:68:2E:...`) across `API 24–36`, added `ReleaseSupplyChainAndSignatureIpcTest` (enforcing doc/workflow/code fingerprint parity and public-repo path/serial hygiene), and closed all four independent `aim-auditor` Pass 3 findings (`AMB-008..011`) in Issue `#29` (`v0.8.1`, `103/103` tests green across `29` suites: public PII/path/branch history scrub, `BiometricLockPolicy` `ON_STOP` background re-lock, WebDAV `409` parent `MKCOL` + RFC 3986 `+`-safe decoding, and `41-byte` `AIMENC1` AAD spec accuracy).
 - **Independent `aim-auditor` Pass 4 Closeout — CERTIFIED GRADE `A+` (`2026-12-30`, `thr_3a232da29bab`, `aim-auditor@b5638ce`):**
   - Verified fresh `--mirror` bare clone (`0` historical blob/commit leaks, `origin/main` sole branch), `11/11` audit findings (`AMB-001`–`AMB-011`) closed (`0` open), `29/29` GitHub issues closed (`0` empty closes), isolated uncached Gradle `103/103` tests across `29` suites (`0` warnings), `Android CI` Run `52742999014` & `Release APK & Checksums` Run `52743006957` green, and live `v0.8.1` release APK (`3,160,689` bytes) `apksigner` v2+v3 RSA-4096 cert verified (`C7:B5:2C:...`). Transitioned to event-driven audit posture.
+- **Ecosystem Release Audit Closeout — COMPLETED (`2027-01-01`, Issue `#30` Closed @ `3ed700c`, `Android CI` Run `53242226190` green, `thr_3f7237ddc234`, `104/104` tests green across `29` suites, `30/30` issues closed):**
+  - Embedded the compact `### Quick Install` block (direct APK sideload + `sha256sum -c SHA256SUMS.txt` / `apksigner verify --print-certs`, Obtainium `distribution/obtainium-aim-mobile-backup.json` link, and optional 1-time `READ_RESTRICTED_MESSAGES`, `MANAGE_EXTERNAL_STORAGE`, and `deviceidle whitelist` ADB guardrails) directly into `.github/workflows/release.yml` (`--notes-file`) matching the live `v0.8.1` GitHub Release byte-for-byte, enforced by `ReleaseSupplyChainAndSignatureIpcTest`.
 
 See also: [architecture_and_origin.md](architecture_and_origin.md), [aim_calendar_wire_contract_v1.md](aim_calendar_wire_contract_v1.md), [android_storage_and_os_constraints.md](android_storage_and_os_constraints.md), and [device_onboarding_sop.md](device_onboarding_sop.md).
