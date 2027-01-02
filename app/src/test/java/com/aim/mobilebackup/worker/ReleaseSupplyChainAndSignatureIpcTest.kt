@@ -84,6 +84,42 @@ class ReleaseSupplyChainAndSignatureIpcTest {
     }
 
     @Test
+    fun releaseWorkflow_embedsQuickInstallVerificationObtainiumAndOptionalRcsAdbGuardrails() {
+        val releaseWorkflow = resolveRepoFile(".github/workflows/release.yml").readText(Charsets.UTF_8)
+
+        assertTrue("release.yml must include Quick Install heading", releaseWorkflow.contains("### Quick Install"))
+        assertTrue("release.yml must include sha256sum verification snippet", releaseWorkflow.contains("sha256sum -c SHA256SUMS.txt"))
+        assertTrue(
+            "release.yml must include apksigner verification command parameterized by tag",
+            releaseWorkflow.contains("apksigner verify --print-certs aim-mobile-backup-__TAG__-release.apk")
+        )
+        assertTrue(
+            "release.yml must include adb install -r command parameterized by tag",
+            releaseWorkflow.contains("adb install -r aim-mobile-backup-__TAG__-release.apk")
+        )
+        assertTrue(
+            "release.yml Quick Install must link distribution/obtainium-aim-mobile-backup.json",
+            releaseWorkflow.contains("https://github.com/BrianV1981/aim-mobile-backup/blob/main/distribution/obtainium-aim-mobile-backup.json")
+        )
+        assertTrue(
+            "release.yml Quick Install must document optional READ_RESTRICTED_MESSAGES RCS ADB unlock",
+            releaseWorkflow.contains("adb shell appops set com.aim.mobilebackup READ_RESTRICTED_MESSAGES allow")
+        )
+        assertTrue(
+            "release.yml Quick Install must document optional MANAGE_EXTERNAL_STORAGE ADB guardrail",
+            releaseWorkflow.contains("adb shell appops set com.aim.mobilebackup MANAGE_EXTERNAL_STORAGE allow")
+        )
+        assertTrue(
+            "release.yml Quick Install must document optional Doze deviceidle whitelist ADB guardrail",
+            releaseWorkflow.contains("adb shell dumpsys deviceidle whitelist +com.aim.mobilebackup")
+        )
+        assertTrue(
+            "release.yml must pass rendered markdown via --notes-file",
+            releaseWorkflow.contains("--notes-file \"\$NOTES_FILE\"")
+        )
+    }
+
+    @Test
     fun biometricLockPolicy_relocksOnBackgroundStopSkipsRotationAndHandlesRuntimeToggle() {
         // ON_STOP backgrounding re-locks when biometricEnabled is true
         assertTrue(

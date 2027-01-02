@@ -144,11 +144,42 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
-          NOTES="A.I.M. Mobile Backup ${TAG} — Sovereign, zero-paywall, zero-Play-Services Android 14/15 4-Stream Incremental Delta Shipper, Cryptographic Archive Verifier & Server/Cloud Restore Engine.\n\n- **Package ID:** \`com.aim.mobilebackup\` (Apache-2.0, R8-shrunk with \`-dontobfuscate\` readable stack traces)\n- **APK Signing Certificate SHA-256:** \`C7:B5:2C:DC:26:A0:67:50:B8:8C:D4:7C:E5:26:1C:B6:92:A9:B6:6E:E5:10:D9:7C:DB:2E:E1:5A:D7:B6:10:93\`\n- **Obtainium Auto-Update Config:** Import \`distribution/obtainium-aim-mobile-backup.json\` (\`^aim-mobile-backup-v.*-release\\.apk$\`)\n- **Destinations:** A.I.M. Calendar Receiver (LAN/Tailscale/Cloudflare failover + TOFU SPKI TLS pinning), WebDAV, S3/R2 SigV4, Google Drive (PKCE), Dropbox (PKCE), OneDrive (PKCE) + optional \`AIMENC1\` AES-256-GCM encryption\n- Verify APK file integrity against \`SHA256SUMS.txt\` and certificate authenticity via \`apksigner verify --print-certs\`."
+          NOTES_TEMPLATE_FILE="$RUNNER_TEMP/release-notes-template.md"
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          cat <<'EOF' > "$NOTES_TEMPLATE_FILE"
+          A.I.M. Mobile Backup __TAG__ — Sovereign, zero-paywall, zero-Play-Services Android 14/15 4-Stream Incremental Delta Shipper, Cryptographic Archive Verifier & Server/Cloud Restore Engine.
+
+          - **Package ID:** `com.aim.mobilebackup` (Apache-2.0, R8-shrunk with `-dontobfuscate` readable stack traces)
+          - **APK Signing Certificate SHA-256:** `C7:B5:2C:DC:26:A0:67:50:B8:8C:D4:7C:E5:26:1C:B6:92:A9:B6:6E:E5:10:D9:7C:DB:2E:E1:5A:D7:B6:10:93`
+          - **Obtainium Auto-Update Config:** Import `distribution/obtainium-aim-mobile-backup.json` (`^aim-mobile-backup-v.*-release\.apk$`)
+          - **Destinations:** A.I.M. Calendar Receiver (LAN/Tailscale/Cloudflare failover + TOFU SPKI TLS pinning), WebDAV, S3/R2 SigV4, Google Drive (PKCE), Dropbox (PKCE), OneDrive (PKCE) + optional `AIMENC1` AES-256-GCM encryption
+          - Verify APK file integrity against `SHA256SUMS.txt` and certificate authenticity via `apksigner verify --print-certs`.
+
+          ### Quick Install
+          1. **Direct Sideload + Verify:** Download `aim-mobile-backup-__TAG__-release.apk` and `SHA256SUMS.txt` below:
+             ```bash
+             sha256sum -c SHA256SUMS.txt
+             apksigner verify --print-certs aim-mobile-backup-__TAG__-release.apk
+             adb install -r aim-mobile-backup-__TAG__-release.apk
+             ```
+          2. **Automatic Updates via Obtainium:** Import [`distribution/obtainium-aim-mobile-backup.json`](https://github.com/BrianV1981/aim-mobile-backup/blob/main/distribution/obtainium-aim-mobile-backup.json) (APK filter: `^aim-mobile-backup-v.*-release\.apk$`).
+          3. **Optional One-Time ADB Guardrails (Android 14/15 Encrypted 1-on-1 RCS + Background Reliability):**
+             ```bash
+             adb shell appops set com.aim.mobilebackup READ_RESTRICTED_MESSAGES allow
+             adb shell appops set com.aim.mobilebackup MANAGE_EXTERNAL_STORAGE allow
+             adb shell dumpsys deviceidle whitelist +com.aim.mobilebackup
+             ```
+             *(Google Messages stays your default SMS app and RCS remains ON. See [`docs/USER_GUIDE.md`](https://github.com/BrianV1981/aim-mobile-backup/blob/main/docs/USER_GUIDE.md) for LAN/Tailscale/Cloudflare/WebDAV/S3/PKCE setup.)*
+          EOF
+          TAG="$TAG" NOTES_TEMPLATE_FILE="$NOTES_TEMPLATE_FILE" NOTES_FILE="$NOTES_FILE" python3 -c '
+          import os, pathlib
+          tpl = pathlib.Path(os.environ["NOTES_TEMPLATE_FILE"]).read_text(encoding="utf-8")
+          pathlib.Path(os.environ["NOTES_FILE"]).write_text(tpl.replace("__TAG__", os.environ["TAG"]), encoding="utf-8")
+          '
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-dist/* --clobber
           else
             gh release create "$TAG" release-dist/* \
               --title "A.I.M. Mobile Backup ${TAG}" \
-              --notes "$(printf '%b' "$NOTES")"
+              --notes-file "$NOTES_FILE"
           fi
